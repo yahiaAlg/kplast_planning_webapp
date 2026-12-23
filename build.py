@@ -2,7 +2,8 @@
 
     build.sh (Linux, macOS)   or   build.bat (Windows)
 
-Safe to run again. Settings come from the environment or .env (see env.example): DJANGO_DEBUG=1
+"build.py release" only migrates, seeds and creates the administrator (used when a host
+starts the server). Safe to run again. Settings come from the environment or .env (see env.example): DJANGO_DEBUG=1
 for development (SQLite); for production DJANGO_SECRET_KEY and DB_*. Optional first administrator: DJANGO_SUPERUSER_USERNAME,
 DJANGO_SUPERUSER_PASSWORD, DJANGO_SUPERUSER_EMAIL.
 """
@@ -27,12 +28,14 @@ def ask(code: str) -> bool:
     return run("manage.py", "shell", "-v", "0", "-c", code, capture=True) == "1"
 
 
-def main() -> None:
-    run("-m", "pip", "install", "-r", "requirements.txt")
-    importlib.invalidate_caches()  # python-dotenv may have just been installed
+def main(release_only: bool = False) -> None:
+    if not release_only:
+        run("-m", "pip", "install", "-r", "requirements.txt")
+        importlib.invalidate_caches()  # python-dotenv may have just been installed
     from dotenv import load_dotenv
     load_dotenv(ROOT / ".env", encoding="utf-8-sig", interpolate=False)
-    run("manage.py", "collectstatic", "--noinput")
+    if not release_only:
+        run("manage.py", "collectstatic", "--noinput")
     run("manage.py", "migrate", "--noinput")
 
     # seed_data refuses a database that already has data, so ask first.
@@ -50,6 +53,6 @@ def main() -> None:
 
 if __name__ == "__main__":
     try:
-        main()
+        main(release_only="release" in sys.argv[1:])
     except subprocess.CalledProcessError as error:
         sys.exit(f"Build failed (exit code {error.returncode}). See the messages above.")

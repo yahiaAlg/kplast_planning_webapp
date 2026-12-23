@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from django.contrib.messages import constants as messages
 from dotenv import load_dotenv
@@ -11,6 +12,10 @@ DEBUG = os.getenv("DJANGO_DEBUG", "0") == "1"
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY") or ("dev-only-key" if DEBUG else None)
 ALLOWED_HOSTS = os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 CSRF_TRUSTED_ORIGINS = [o for o in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o]
+# Render sets this to the service's *.onrender.com host name.
+if render_host := os.getenv("RENDER_EXTERNAL_HOSTNAME"):
+    ALLOWED_HOSTS.append(render_host)
+    CSRF_TRUSTED_ORIGINS.append(f"https://{render_host}")
 
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
@@ -20,6 +25,7 @@ INSTALLED_APPS = [
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",  # static files; must follow SecurityMiddleware
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.locale.LocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -55,11 +61,15 @@ if DEBUG and os.getenv("DB_ENGINE") != "postgresql":
     # SQLite cannot create the two "nulls not distinct" constraints; model validation still checks.
     SILENCED_SYSTEM_CHECKS = ["models.W047"]
 else:
+    # DATABASE_URL (hosting platforms) takes precedence over the DB_* variables.
+    url = urlsplit(os.getenv("DATABASE_URL", ""))
     DATABASES = {"default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.getenv("DB_NAME", "cutting"), "USER": os.getenv("DB_USER", "cutting"),
-        "PASSWORD": os.getenv("DB_PASSWORD", ""), "HOST": os.getenv("DB_HOST", "localhost"),
-        "PORT": os.getenv("DB_PORT", "5432"),
+        "NAME": unquote(url.path.lstrip("/")) or os.getenv("DB_NAME", "cutting"),
+        "USER": unquote(url.username or "") or os.getenv("DB_USER", "cutting"),
+        "PASSWORD": unquote(url.password or "") or os.getenv("DB_PASSWORD", ""),
+        "HOST": url.hostname or os.getenv("DB_HOST", "localhost"),
+        "PORT": str(url.port or os.getenv("DB_PORT", "5432")),
     }}
 LANGUAGE_CODE = "fr"
 LANGUAGES = [("fr", "Français")]  # add a language here once its catalogue exists
@@ -71,7 +81,14 @@ MESSAGE_TAGS = {messages.ERROR: "danger"}  # Bootstrap 5
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "media/"
-MEDIA_ROOT = BASE_DIR / "media"
+MEDIA_ROOT = Path(os.getenv("DJANGO_MEDIA_ROOT") or BASE_DIR / "media")
+# Outside DEBUG, WhiteNoise serves hashed, compressed static files (run collectstatic first).
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": (
+        "django.contrib.staticfiles.storage.StaticFilesStorage" if DEBUG
+        else "whitenoise.storage.CompressedManifestStaticFilesStorage")},
+}
 SESSION_COOKIE_AGE = 3600  # idle timeout: renewed on every request
 SESSION_SAVE_EVERY_REQUEST = True
 

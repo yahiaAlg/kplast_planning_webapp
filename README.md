@@ -40,6 +40,8 @@ To develop against PostgreSQL instead, also set `DB_ENGINE=postgresql` and the `
 | `DJANGO_HSTS_SECONDS` | `3600` | raise once HTTPS is stable |
 | `DJANGO_LOG_LEVEL` | `ERROR` | console log level |
 | `DB_ENGINE` | empty | `postgresql`: use PostgreSQL in dev mode too |
+| `DJANGO_MEDIA_ROOT` | `media/` | folder for uploaded files |
+| `DATABASE_URL` | empty | `postgresql://…`; overrides the `DB_*` variables |
 | `SQLITE_PATH` | `db.sqlite3` | dev database file |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | `cutting`, `cutting`, empty, `localhost`, `5432` | database |
 
@@ -50,10 +52,27 @@ export DJANGO_SECRET_KEY=... DJANGO_ALLOWED_HOSTS=cutting.example.local DJANGO_B
 python manage.py check --deploy
 ```
 - Run `config.wsgi:application` with any WSGI server, behind a reverse proxy with HTTPS.
-- The proxy serves `/static/` from `staticfiles/`. It must **not** serve `media/`: drawings and
+- WhiteNoise serves `/static/` from `staticfiles/`; the proxy may serve it instead. It must **not** serve `media/`: drawings and
   the logo are only available to signed-in users, through the application.
 - The proxy must set `X-Forwarded-Proto` and overwrite any value sent by the client.
 - `check --deploy` leaves two HSTS warnings (subdomains, preload) on purpose.
+
+## Deploy on Render
+`render.yaml` creates a web service, a PostgreSQL 16 database and a 1 GB disk for uploads, in
+Frankfurt. All three are **paid**; check current prices before applying.
+
+1. Push this folder as the root of a GitHub or GitLab repository.
+2. In Render: New → Blueprint → choose the repository.
+3. When asked, enter the first administrator's name, password and email.
+4. After the first sign-in, delete `DJANGO_SUPERUSER_PASSWORD` from the service's environment.
+
+- The build installs dependencies and collects static files. Migrations and first seeding run at
+  start (`build.py release`), because the disk is not available during the build.
+- A custom domain must be added to `DJANGO_ALLOWED_HOSTS` and, with `https://`, to
+  `DJANGO_CSRF_TRUSTED_ORIGINS`.
+- A service with a disk runs one instance and has a short interruption on each deploy.
+- The database accepts private connections only; to run `pg_dump` from outside, add your IP
+  address in its access control. Back up the disk (`/var/data/media`) with it.
 
 ## First use (in the admin)
 1. Create users and give each a role (requirements §6). "Staff status" only opens the admin;

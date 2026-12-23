@@ -1,0 +1,46 @@
+# Render Blueprint: web service, PostgreSQL and a disk for uploads. See README "Deploy on Render".
+databases:
+  - name: decoupe-db
+    plan: basic-256mb
+    diskSizeGB: 1          # can be raised later, never lowered
+    region: frankfurt
+    postgresMajorVersion: "16"
+    ipAllowList: []        # private network only
+
+services:
+  - type: web
+    name: decoupe
+    runtime: python
+    plan: starter          # a persistent disk needs a paid plan
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    # Migrations run here: the disk is not mounted during build or pre-deploy.
+    startCommand: python build.py release && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --timeout 60 --access-logfile -
+    healthCheckPath: /accounts/login/
+    disk:
+      name: media
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.11"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: decoupe-db
+          property: connectionString
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: DJANGO_BEHIND_PROXY
+        value: "1"
+      - key: DJANGO_MEDIA_ROOT
+        value: /var/data/media
+      - key: WEB_CONCURRENCY
+        value: "2"
+      - key: DJANGO_SUPERUSER_USERNAME
+        sync: false
+      - key: DJANGO_SUPERUSER_PASSWORD
+        sync: false
+      - key: DJANGO_SUPERUSER_EMAIL
+        sync: false
