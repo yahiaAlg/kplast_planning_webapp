@@ -1,0 +1,4 @@
+{% extends "refdata/_page.html" %}{% load records %}
+{% block content %}<div class="d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="me-auto mb-0">{% block h1 %}{{ object }}{% endblock %}</h1>{% block actions %}{% endblock %}{% record_actions object %}</div>
+{% if warnings %}<div class="alert alert-warning">Points à valider ouverts : {% for x in warnings %}<a href="{% url 'refdata:register_list' %}">{{ x.register }}</a> {% endfor %}</div>{% endif %}
+<section class="panel mb-3"><dl class="row mb-0">{% block facts %}{% endblock %}</dl></section>{% block extra %}{% endblock %}{% endblock %}

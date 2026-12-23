@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% load records %}{% load static %}
+{% block title %}{{ title }} · Découpe{% endblock %}
+{% block content %}<h1 class="mb-3">{{ title }}{% if job %} <small>{{ job.number }}</small>{% endif %}</h1>{% record_actions job %}
+<div class="row g-3"><div class="col-lg-5"><form method="post" class="panel" id="job-form" data-compare="{% url 'calc_api:calc_compare' %}" data-job-unit="{{ job.unit }}" novalidate>{% csrf_token %}{{ form.non_field_errors }}
+{% for x in form.hidden_fields %}{{ x }}{% endfor %}{% for field in form.visible_fields %}{% include "refdata/_field.html" %}{% endfor %}
+<div class="form-check my-2"><input class="form-check-input" type="checkbox" id="show-all"><label class="form-check-label" for="show-all">Afficher aussi les stratégies sans gabarit (essai requis)</label></div>
+<div class="form-text" id="unit-note"></div>
+<button class="btn btn-primary mt-2"><i class="bx bx-save" aria-hidden="true"></i> Enregistrer</button> <button type="button" class="btn btn-outline-secondary mt-2" id="compare"><i class="bx bx-git-compare" aria-hidden="true"></i> Comparer les dispositions</button></form></div>
+<div class="col-lg-7"><section class="panel"><h2>Comparaison</h2><div id="comparison" aria-live="polite">Choisissez un produit et une feuille, puis comparez.</div></section></div></div>{% endblock %}
+{% block scripts %}{{ form.compatibility|json_script:"compat" }}<script src="{% static 'js/cascade.js' %}"></script><script src="{% static 'js/jobs.js' %}"></script>{% endblock %}

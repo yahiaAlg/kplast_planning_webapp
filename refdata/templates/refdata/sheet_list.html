@@ -1,0 +1,7 @@
+{% extends "refdata/_list.html" %}
+{% block heading %}Feuilles{% endblock %}{% block h1 %}Feuilles{% endblock %}
+{% block actions %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'refdata:sheet_csv' %}"><i class="bx bx-download" aria-hidden="true"></i> Exporter CSV</a>{% if can_edit %}<a class="btn btn-sm btn-primary" href="{% url 'refdata:sheet_create' %}"><i class="bx bx-plus" aria-hidden="true"></i> Nouvelle feuille</a>{% endif %}{% endblock %}
+{% block filters %}{% include "refdata/_field.html" with field=filter_form.nature %}{% include "refdata/_field.html" with field=filter_form.status %}{% include "refdata/_field.html" with field=filter_form.version %}{% endblock %}
+{% block before %}{% endblock %}
+{% block head %}<th>Identifiant</th><th>Nature</th><th>Épaisseur (mm)</th><th>Profil</th><th>Code dim.</th><th>Version</th><th>Statut</th>{% endblock %}
+{% block row %}<td><a href="{% url 'refdata:sheet_detail' o.pk %}">{{ o.internal_id }}</a></td><td>{{ o.get_nature_display }}</td><td>{{ o.thickness }}</td><td>{{ o.get_profile_display }}</td><td>{{ o.dimension_code.code|default:"—" }}</td><td>{{ o.version }}</td><td>{{ o.get_status_display }}</td>{% endblock %}

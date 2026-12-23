@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% load static %}{% block title %}Nouvelle estimation · Découpe{% endblock %}
+{% block content %}<h1 class="mb-3">Nouvelle estimation</h1><form method="post" novalidate>{% csrf_token %}{{ form.non_field_errors }}
+<section class="panel mb-3"><h2>Calendrier</h2><div class="row">{% for field in form %}{% if field.name != "profiles" and field.name != "rates" and field.name != "prices" %}<div class="col-md">{% include "refdata/_field.html" %}</div>{% endif %}{% endfor %}</div>
+<details{% if form.profiles.errors or form.rates.errors or form.prices.errors %} open{% endif %}><summary>Profils et versions imposées (facultatif)</summary><div class="row"><div class="col-md-4">{% include "refdata/_field.html" with field=form.profiles %}</div><div class="col-md-4">{% include "refdata/_field.html" with field=form.rates %}</div><div class="col-md-4">{% include "refdata/_field.html" with field=form.prices %}</div></div></details></section>
+<section class="panel mb-3"><h2>Demande</h2>{{ formset.management_form }}{{ formset.non_form_errors }}<div id="rows">{% for f in formset %}{% include "estimation/_demand.html" %}{% endfor %}</div>
+<button type="button" class="btn btn-sm btn-outline-secondary" id="add-row"><i class="bx bx-plus" aria-hidden="true"></i> Ajouter une ligne</button></section>
+<button class="btn btn-primary"><i class="bx bx-calculator" aria-hidden="true"></i> Calculer l’estimation</button></form>
+<template id="empty-row">{% with f=formset.empty_form %}{% include "estimation/_demand.html" %}{% endwith %}</template>{% endblock %}
+{% block scripts %}<script src="{% static 'js/estimation.js' %}"></script>{% endblock %}

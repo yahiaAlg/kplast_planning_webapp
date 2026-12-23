@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}Tableau de bord · Découpe{% endblock %}
+{% block content %}
+<h1 class="mb-3">Tableau de bord</h1>
+<div class="row g-3 mb-3">
+  <div class="col-sm-6 col-xl-3"><section class="panel h-100 stat"><i class="bx bx-layer stat-icon" aria-hidden="true"></i><h2>Feuilles planifiées</h2><div class="figure">{{ planned_sheets|floatformat:"0g" }}</div></section></div>
+  <div class="col-sm-6 col-xl-3"><section class="panel h-100 stat"><i class="bx bx-dumbbell stat-icon" aria-hidden="true"></i><h2>Masse planifiée (kg)</h2><div class="figure">{{ planned_mass_kg|floatformat:"2g" }}</div></section></div>
+  <div class="col-sm-6 col-xl-3"><section class="panel h-100 stat"><i class="bx bx-pie-chart-alt-2 stat-icon" aria-hidden="true"></i><h2>Utilisation moyenne</h2><div class="figure">{% if average_utilization %}{{ average_utilization|floatformat:2 }} %{% else %}—{% endif %}</div></section></div>
+  <div class="col-sm-6 col-xl-3"><section class="panel h-100 stat"><i class="bx bx-error stat-icon" aria-hidden="true"></i><h2>Points à valider</h2><div class="figure">{{ open_register_count }}</div></section></div>
+</div>
+<div class="row g-3">
+  <div class="col-lg-4"><section class="panel h-100"><h2>Travaux par statut</h2>
+    <ul class="list-unstyled mb-0">{% for row in jobs_by_status %}
+      <li class="py-2"><a class="d-flex justify-content-between text-decoration-none text-reset" href="{% url 'cutting:job_list' %}?status={{ row.status }}">
+        <span><i class="bx {% if row.status == 'draft' %}bx-edit{% elif row.status == 'calculated' %}bx-calculator{% elif row.status == 'submitted' %}bx-hourglass{% elif row.status == 'approved' %}bx-badge-check{% elif row.status == 'released' %}bx-check-circle{% elif row.status == 'executed' %}bx-flag{% else %}bx-x-circle{% endif %}" aria-hidden="true"></i> {{ row.label }}</span>
+        <strong>{{ row.count }}</strong></a></li>{% endfor %}
+    </ul></section></div>
+  <div class="col-lg-4"><section class="panel h-100"><h2>Utilisation par produit (%)</h2><div id="utilization"></div></section></div>
+  <div class="col-lg-4"><section class="panel h-100"><h2>Masse par feuille (kg)</h2><div id="mass"></div></section></div>
+  <div class="col-12"><section class="panel"><h2>Points à valider ouverts</h2>
+    {% if open_register_items %}<div class="table-responsive"><table class="table">
+      <thead><tr><th>Réf.</th><th>Source</th><th>Impact</th></tr></thead>
+      <tbody>{% for item in open_register_items %}<tr><td><a href="{% url 'refdata:register_list' %}"><i class="bx bx-error" aria-hidden="true"></i> {{ item.ref }}</a></td><td>{{ item.source }}</td><td>{{ item.impact|default:"—" }}</td></tr>{% endfor %}</tbody>
+    </table></div>{% else %}<p class="mb-0">Aucun point ouvert.</p>{% endif %}
+  </section></div>
+</div>
+{{ charts|json_script:"charts" }}
+{% endblock %}
+{% block scripts %}<script src="{% static 'vendor/chart.umd.js' %}"></script><script src="{% static 'js/dashboard.js' %}"></script>{% endblock %}

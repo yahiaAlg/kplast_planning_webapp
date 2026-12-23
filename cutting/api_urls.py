@@ -1,0 +1,9 @@
+from django.urls import path
+
+from cutting import views_api
+
+app_name = "calc_api"
+urlpatterns = [
+    path("calc/preview/", views_api.calc_preview, name="calc_preview"),
+    path("calc/compare/", views_api.calc_compare, name="calc_compare"),
+]

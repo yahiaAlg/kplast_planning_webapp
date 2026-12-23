@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Supprimer · Découpe{% endblock %}
+{% block content %}<h1 class="mb-3">Supprimer : {{ object }}</h1>
+{% if released %}<div class="alert alert-danger" role="alert"><i class="bx bx-error" aria-hidden="true"></i> <strong>Attention : {{ released|length }} révision(s) de plan lancée(s) seront détruites.</strong> Les plans imprimés ou en atelier n’auront plus de référence dans l’application.</div>{% endif %}
+{% if published %}<div class="alert alert-warning" role="alert">Cet élément appartient à un catalogue publié : des codes PSF déjà émis peuvent en dépendre.</div>{% endif %}
+<section class="panel mb-3"><h2>Sera supprimé définitivement</h2>
+{% for name, items in groups %}<p class="mb-2"><strong>{{ name }} ({{ items|length }})</strong> : {{ items|join:", " }}</p>{% endfor %}
+{% if detached %}<h2 class="mt-3">Sera conservé, mais détaché</h2><ul class="mb-0">{% for x in detached %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+</section>
+<form method="post">{% csrf_token %}
+{% if released %}<div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="confirm_released" id="confirm_released" required><label class="form-check-label" for="confirm_released">Je confirme la suppression des plans lancés.</label></div>{% endif %}
+<button class="btn btn-danger"><i class="bx bx-trash" aria-hidden="true"></i> Supprimer définitivement</button>
+<a class="btn btn-link" href="javascript:history.back()">Annuler</a></form>{% endblock %}

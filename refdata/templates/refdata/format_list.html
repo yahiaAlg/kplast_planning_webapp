@@ -1,0 +1,7 @@
+{% extends "refdata/_list.html" %}
+{% block heading %}Formats{% endblock %}{% block h1 %}Formats{% endblock %}
+{% block actions %}{% if can_edit %}<a class="btn btn-sm btn-primary" href="{% url 'refdata:format_create' %}"><i class="bx bx-plus" aria-hidden="true"></i> Nouveau format</a>{% endif %}{% endblock %}
+{% block filters %}{% include "refdata/_field.html" with field=filter_form.status %}{% include "refdata/_field.html" with field=filter_form.version %}{% endblock %}
+{% block before %}{% endblock %}
+{% block head %}<th>Nom</th><th>Type</th><th>Cadence (boîtes/min)</th><th>Version</th><th>Statut</th>{% endblock %}
+{% block row %}<td><a href="{% url 'refdata:format_detail' o.pk %}">{{ o.name }}</a></td><td>{{ o.get_type_display }}</td><td>{{ o.line_speed|default:"—" }}</td><td>{{ o.version }}</td><td>{{ o.get_status_display }}</td>{% endblock %}

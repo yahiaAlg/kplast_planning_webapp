@@ -1,0 +1,7 @@
+{% extends "refdata/_list.html" %}
+{% block heading %}Versions du catalogue{% endblock %}{% block h1 %}Versions du catalogue{% endblock %}
+{% block actions %}{% endblock %}
+{% block filters %}{% endblock %}
+{% block before %}{% if can_edit %}<form method="post" class="panel mb-3">{% csrf_token %}{{ form.non_field_errors }}{% for field in form %}{% include "refdata/_field.html" %}{% endfor %}<button class="btn btn-sm btn-primary"><i class="bx bx-plus" aria-hidden="true"></i> Créer la version</button></form>{% endif %}{% endblock %}
+{% block head %}<th>Version</th><th>Publiée le</th><th>Notes</th>{% endblock %}
+{% block row %}<td><a href="{% url 'refdata:version_detail' o.pk %}">v{{ o.number }}</a></td><td>{{ o.published_at|date:"d/m/Y H:i"|default:"Brouillon" }}</td><td>{{ o.notes }}</td>{% endblock %}

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Connexion · Découpe{% endblock %}
+{% block shell %}
+<div class="login">
+  <div class="nest" aria-hidden="true"><svg id="nest" viewBox="0 0 400 420" width="100%" style="max-width:520px"><rect x="1" y="1" width="398" height="418"/></svg></div>
+  <main class="d-flex flex-column justify-content-center mx-auto w-100" style="max-width:360px">
+    <h1 class="mb-4"><i class="bx bx-cut"></i> Découpe</h1>
+    <form method="post" novalidate>
+      {% csrf_token %}<input type="hidden" name="next" value="{{ next }}">
+      {% for error in form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endfor %}
+      {% for field in form %}<div class="mb-3"><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+        {% for error in field.errors %}<div class="text-danger">{{ error }}</div>{% endfor %}</div>{% endfor %}
+      <button class="btn btn-primary w-100"><i class="bx bx-log-in" aria-hidden="true"></i> Se connecter</button>
+    </form>
+  </main>
+</div>
+{% endblock %}

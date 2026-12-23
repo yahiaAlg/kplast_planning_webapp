@@ -1,0 +1,67 @@
+{% load static %}<!doctype html>
+<html lang="fr"{% if theme != "system" %} data-theme="{{ theme }}"{% endif %}>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Découpe{% endblock %}</title>
+<script>
+(function(){var d=document.documentElement,signed={{ user.is_authenticated|yesno:"true,false" }};
+try{if(signed)localStorage.setItem("theme","{{ theme|escapejs }}");else{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")d.dataset.theme=t}}catch(e){}
+try{if(localStorage.getItem("rail")==="1")d.dataset.rail=""}catch(e){}
+var q=matchMedia("(prefers-color-scheme: dark)");function sync(){d.dataset.bsTheme=d.dataset.theme||(q.matches?"dark":"light")}sync();q.addEventListener("change",sync)})();
+</script>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="{% static 'vendor/bootstrap.min.css' %}" rel="stylesheet">
+<link href="{% static 'vendor/boxicons/css/boxicons.min.css' %}" rel="stylesheet">
+<link href="{% static 'css/tokens.css' %}" rel="stylesheet">
+</head>
+<body>
+{% block shell %}
+<div class="d-flex min-vh-100">
+  <aside class="sidebar offcanvas-lg offcanvas-start" tabindex="-1" id="menu" aria-label="Menu principal">
+    <nav class="p-2 w-100 overflow-auto">
+      <div class="d-flex justify-content-between align-items-center p-2">
+        <strong><i class="bx bx-cut" aria-hidden="true"></i> <span>Découpe</span></strong>
+        <button type="button" class="btn-close d-lg-none" data-bs-dismiss="offcanvas" data-bs-target="#menu" aria-label="Fermer"></button>
+      </div>
+      <a href="{% url 'cutting:dashboard' %}" title="Tableau de bord"><i class="bx bx-tachometer"></i> <span>Tableau de bord</span></a>
+      {% for phase in phases %}<h2>Phase {{ phase.number }} : {{ phase.name }}</h2>
+      {% for label, name in phase.menu %}<a href="{% url name %}" title="{{ label }}"><i class="bx bx-{% if name == "cutting:job_list" %}cut{% elif name == "cutting:job_create" %}plus-circle{% else %}folder-open{% endif %}" aria-hidden="true"></i> <span>{{ label }}</span></a>{% endfor %}{% endfor %}
+      <h2>Estimation</h2>
+      <a href="{% url 'estimation:estimate_list' %}" title="Besoins par période"><i class="bx bx-money" aria-hidden="true"></i> <span>Besoins par période</span></a><a href="{% url 'estimation:rate_list' %}" title="Taux"><i class="bx bx-line-chart" aria-hidden="true"></i> <span>Taux</span></a><a href="{% url 'estimation:price_list' %}" title="Prix"><i class="bx bx-purchase-tag" aria-hidden="true"></i> <span>Prix</span></a><a href="{% url 'estimation:machine_list' %}" title="Machines"><i class="bx bx-cog" aria-hidden="true"></i> <span>Machines</span></a>
+      <h2>Référentiels</h2>
+      <a href="{% url 'refdata:sheet_list' %}" title="Feuilles"><i class="bx bx-layer" aria-hidden="true"></i> <span>Feuilles</span></a><a href="{% url 'refdata:product_list' %}" title="Produits"><i class="bx bx-box" aria-hidden="true"></i> <span>Produits</span></a><a href="{% url 'refdata:compatibility' %}" title="Compatibilités"><i class="bx bx-grid-alt" aria-hidden="true"></i> <span>Compatibilités</span></a><a href="{% url 'refdata:format_list' %}" title="Formats"><i class="bx bx-package" aria-hidden="true"></i> <span>Formats</span></a><a href="{% url 'refdata:psf_builder' %}" title="Codes PSF"><i class="bx bx-barcode-reader" aria-hidden="true"></i> <span>Codes PSF</span></a><a href="{% url 'refdata:drawing_list' %}" title="Plans source"><i class="bx bx-image" aria-hidden="true"></i> <span>Plans source</span></a>
+      <h2>Contrôle</h2>
+      <a href="{% url 'refdata:register_list' %}" title="Points à valider"><i class="bx bx-error" aria-hidden="true"></i> <span>Points à valider</span></a><a href="{% url 'cutting:report_list' %}" title="Rapports"><i class="bx bx-file" aria-hidden="true"></i> <span>Rapports</span></a><a href="{% url 'core:audit_log' %}" title="Journal"><i class="bx bx-history" aria-hidden="true"></i> <span>Journal</span></a>
+      {% if user.is_superuser or user.profile.role == "admin" %}<h2>Administration</h2>
+      <a href="{% url 'admin:auth_user_changelist' %}" title="Utilisateurs"><i class="bx bx-group" aria-hidden="true"></i> <span>Utilisateurs</span></a><a href="{% url 'core:company_information' %}" title="Paramètres"><i class="bx bx-slider-alt" aria-hidden="true"></i> <span>Paramètres</span></a>{% endif %}
+    </nav>
+  </aside>
+  <div class="flex-grow-1 min-w-0" style="min-width:0">
+    <header class="topbar d-flex align-items-center gap-2 px-3">
+      <button type="button" class="btn d-lg-none" data-bs-toggle="offcanvas" data-bs-target="#menu" aria-controls="menu" aria-label="Menu"><i class="bx bx-menu"></i></button>
+      <button type="button" class="btn d-none d-lg-inline-block" id="rail" aria-label="Réduire le menu" aria-pressed="false"><i class="bx bx-dock-left" aria-hidden="true"></i></button>
+      <form method="post" action="{% url 'core:set_theme' %}" class="ms-auto d-flex align-items-center gap-1">
+        {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <label for="theme" class="visually-hidden">Thème</label><i class="bx bx-adjust" aria-hidden="true"></i>
+        <select id="theme" name="theme" class="form-select form-select-sm">
+          <option value="system"{% if theme == "system" %} selected{% endif %}>Système</option>
+          <option value="light"{% if theme == "light" %} selected{% endif %}>Clair</option>
+          <option value="dark"{% if theme == "dark" %} selected{% endif %}>Sombre</option>
+        </select>
+        <button class="btn btn-sm btn-outline-secondary">Appliquer</button>
+      </form>
+      <form method="post" action="{% url 'core:logout' %}">{% csrf_token %}<button class="btn btn-sm btn-outline-secondary"><i class="bx bx-log-out" aria-hidden="true"></i> Se déconnecter</button></form>
+    </header>
+    <main>
+      {% for message in messages %}<div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}" role="alert">{{ message }}</div>{% endfor %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+{% endblock %}
+<script src="{% static 'vendor/bootstrap.bundle.min.js' %}"></script>
+<script src="{% static 'vendor/gsap.min.js' %}"></script>
+<script src="{% static 'js/app.js' %}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

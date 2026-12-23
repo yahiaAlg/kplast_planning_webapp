@@ -1,0 +1,33 @@
+{% extends "refdata/_page.html" %}
+{% block heading %}Compatibilités produit / feuille{% endblock %}
+{% block content %}
+<h1>Compatibilités produit / feuille</h1>
+<p class="text-secondary">Un gabarit actif rend la paire compatible sans saisie. « Autorisé » ajoute une paire (codes PSF ; le calcul exige un gabarit) ; « Bloqué » l’exclut ; « Auto » annule la décision.</p>
+<ul class="compat-legend">
+  <li class="compat-template"><i class="bx bx-check-circle" aria-hidden="true"></i> Gabarit actif</li>
+  <li class="compat-declared"><i class="bx bx-check" aria-hidden="true"></i> Autorisé sans gabarit</li>
+  <li class="compat-blocked"><i class="bx bx-block" aria-hidden="true"></i> Bloqué</li>
+  <li class="compat-none"><i class="bx bx-minus" aria-hidden="true"></i> Non défini</li>
+  <li class="compat-impossible"><i class="bx bx-x" aria-hidden="true"></i> Impossible (géométrie ou taille)</li>
+</ul>
+{{ form.non_field_errors }}
+{% if rows and sheets %}
+<form method="post" id="compat-form">{% csrf_token %}
+<section class="panel"><div class="compat-scroll" tabindex="0" role="region" aria-label="Matrice de compatibilité">
+<table class="table compat">
+  <thead><tr><th scope="col">Produit \ Feuille</th>{% for s in sheets %}<th scope="col">{{ s.internal_id }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for row in rows %}<tr><th scope="row">{{ row.product.code }}</th>
+    {% for c in row.cells %}<td class="compat-{{ c.state }}">
+      {% if c.state == "template" %}<i class="bx bx-check-circle" role="img" aria-label="Gabarit actif" title="Gabarit actif"></i>{% elif c.state == "declared" %}<i class="bx bx-check" role="img" aria-label="Autorisé sans gabarit" title="Autorisé sans gabarit"></i>{% elif c.state == "blocked" %}<i class="bx bx-block" role="img" aria-label="Bloqué" title="Bloqué"></i>{% elif c.state == "impossible" %}<i class="bx bx-x" role="img" aria-label="Impossible" title="Impossible"></i>{% else %}<i class="bx bx-minus" role="img" aria-label="Non défini" title="Non défini"></i>{% endif %}
+      {% if can_edit and c.state != "impossible" %}<select name="c-{{ row.product.pk }}-{{ c.sheet.pk }}" class="form-select form-select-sm" aria-label="{{ row.product.code }} sur {{ c.sheet.internal_id }}">
+        <option value=""{% if not c.decision %} selected{% endif %}>Auto</option>
+        <option value="allowed"{% if c.decision == "allowed" %} selected{% endif %}>Autorisé</option>
+        <option value="blocked"{% if c.decision == "blocked" %} selected{% endif %}>Bloqué</option>
+      </select>{% endif %}
+    </td>{% endfor %}</tr>{% endfor %}
+  </tbody>
+</table></div></section>
+{% if can_edit %}<button class="btn btn-primary mt-3"><i class="bx bx-save" aria-hidden="true"></i> Enregistrer</button>{% endif %}
+</form>
+{% else %}<section class="panel"><div class="empty"><i class="bx bx-folder-open" aria-hidden="true"></i><p class="mb-0">Ajoutez d’abord des produits et des feuilles.</p></div></section>{% endif %}
+{% endblock %}

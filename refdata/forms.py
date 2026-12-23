@@ -1,0 +1,447 @@
+"""Reference maintenance, catalogue filters, PSF and validation register forms.
+`version` of a reference row is never edited: signals bump it."""
+from __future__ import annotations
+
+from typing import Any, Iterable
+from decimal import Decimal
+from tablib import Dataset
+from django.db.models import Model, Q, QuerySet
+from engine import psf
+from refdata.models import CatalogueVersion, CuttingProduct, LayoutTemplate, RegisterItem, Sheet, SourceDocument
+import csv
+
+import tablib
+from django import forms
+from django.core.validators import FileExtensionValidator
+from django.db.models import Q
+from django.utils.translation import gettext_lazy as _
+
+from core.forms import BootstrapMixin
+from core.models import ReferenceModel
+from engine import psf
+from engine.registry import STRATEGIES
+from refdata import compatibility
+from refdata.models import (CanFormat, CatalogueVersion, Compatibility, CutReference, CuttingProduct,
+                            DimensionCode, FormatPart, LayoutTemplate, Nature, RegisterItem,
+                            Sheet, SourceDocument, Strategy)
+from refdata.specs import product_spec, sheet_spec
+
+BLANK = [("", "---------")]
+REQUIRED = _("Ce champ est obligatoire.")
+
+
+class BaseForm(BootstrapMixin, forms.ModelForm):
+    positive_fields: tuple[str, ...] = ()  # must be > 0 when filled
+    non_negative_fields: tuple[str, ...] = ()
+
+    def _get_validation_exclusions(self) -> set[str]:  # private Django hook, not in stubs
+        # Keep `version` in the unique checks: a duplicate must not reach the database.
+        return super()._get_validation_exclusions() - {"version"}  # type: ignore[misc]
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean() or self.cleaned_data
+        for name in self.positive_fields:
+            if data.get(name) is not None and data[name] <= 0:
+                self.add_error(name, _("La valeur doit être positive."))
+        for name in self.non_negative_fields:
+            if data.get(name) is not None and data[name] < 0:
+                self.add_error(name, _("La valeur ne peut pas être négative."))
+        return data
+
+    def require_fields(self, names: Iterable[str]) -> None:
+        for name in names:
+            if self.cleaned_data.get(name) in (None, "") and name not in self.errors:
+                self.add_error(name, REQUIRED)
+
+    def offer(self, name: str, condition: Q) -> None:
+        """Limit a relation to `condition`, keeping the record's current value."""
+        if name not in self.fields:  # read-only admin page
+            return
+        current = getattr(self.instance, f"{name}_id", None)
+        if current:
+            condition |= Q(pk=current)
+        field: Any = self.fields[name]
+        field.queryset = field.queryset.filter(condition).distinct()
+
+
+def _latest_published() -> CatalogueVersion | None:
+    return (CatalogueVersion.objects.filter(published_at__isnull=False)
+            .order_by("-number").first())
+
+
+def _catalogue_condition() -> Q:
+    """Codes of the published version; every version while none is published."""
+    version = _latest_published()
+    return Q(version=version) if version else Q(pk__isnull=False)
+
+
+def strategy_fits(strategy: str, product: CuttingProduct, sheet: Sheet) -> bool:
+    return STRATEGIES[strategy].supports(sheet_spec(sheet), product_spec(product))
+
+
+NOT_ARCHIVED = ~Q(status=ReferenceModel.Status.ARCHIVED)
+
+
+class CompatibilityForm(forms.Form):
+    """Matrix cells posted as `c-<product pk>-<sheet pk>`; only the posted cells change."""
+
+    def __init__(self, *args: Any, products: list[CuttingProduct], sheets: list[Sheet],
+                 **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.pairs = {f"c-{p.pk}-{s.pk}": (p.pk, s.pk) for p in products for s in sheets}
+
+    def clean(self) -> dict[str, Any]:
+        valid = {"", *Compatibility.State.values}
+        choices = {pair: self.data[name] for name, pair in self.pairs.items() if name in self.data}
+        if not set(choices.values()) <= valid:
+            raise forms.ValidationError(_("Valeur de compatibilité inconnue."))
+        return {"choices": choices}
+
+
+# --- Catalogue versions and PSF dictionary ----------------------------------
+
+class CatalogueVersionForm(BaseForm):
+    """Publication is a separate action (FR-02), not a field."""
+
+    class Meta:
+        model = CatalogueVersion
+        fields = ["number", "notes"]
+        widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
+
+
+class _EntryForm(BaseForm):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.offer("version", Q(published_at__isnull=True))
+
+
+class DimensionCodeForm(_EntryForm):
+    positive_fields = ("thickness", "first", "second")
+
+    class Meta:
+        model = DimensionCode
+        fields = ["version", "code", "label", "thickness", "first", "second"]
+
+
+class CutReferenceForm(_EntryForm):
+    class Meta:
+        model = CutReference
+        fields = ["version", "ref_type", "cut", "label_fr"]
+
+
+# --- Reference records --------------------------------------------------------
+
+class SourceDocumentForm(BaseForm):
+    class Meta:
+        model = SourceDocument
+        fields = ["number", "title", "revision", "date", "file", "preview", "status"]
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # Uploads are served from media: no HTML or script-capable formats.
+        if "file" in self.fields:
+            self.fields["file"].validators.append(
+                FileExtensionValidator(["pdf", "png", "jpg", "jpeg"]))
+
+
+class SheetForm(BaseForm):
+    positive_fields = ("thickness", "width", "length", "height", "mean_width",
+                       "bounding_width", "scroll_depth")
+    RECT = ("width", "length")
+    SCROLL = ("height", "mean_width")
+
+    class Meta:
+        model = Sheet
+        fields = ["internal_id", "dimension_code", "nature", "grade", "thickness", "profile",
+                  "width", "length", "height", "mean_width", "bounding_width", "scroll_depth",
+                  "rolling_direction", "source_document", "status"]
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.offer("dimension_code", _catalogue_condition())
+        self.offer("source_document", NOT_ARCHIVED)
+
+    def clean(self) -> dict[str, Any]:
+        unused: tuple[str, ...]
+        data = super().clean() or self.cleaned_data
+        profile = data.get("profile")
+        if profile == Sheet.Profile.RECT:
+            self.require_fields(self.RECT)
+            unused = (*self.SCROLL, "bounding_width", "scroll_depth")
+        elif profile == Sheet.Profile.SCROLL:
+            self.require_fields(self.SCROLL)
+            unused = self.RECT
+            wide, mean = data.get("bounding_width"), data.get("mean_width")
+            if wide and mean and wide < mean:
+                self.add_error("bounding_width", _("B ne peut pas être inférieure à Ws."))
+        else:
+            return data
+        for name in unused:  # hidden for this profile
+            if name in data:
+                data[name] = None
+        return data
+
+
+class CuttingProductForm(BaseForm):
+    positive_fields = ("diameter", "can_height", "welding_height", "blank_length",
+                       "inside_diameter", "blank_diameter", "cans_per_blank")
+    non_negative_fields = ("reserve_band", "overlap_info")
+    RECTANGLE = ("welding_height", "blank_length")
+
+    class Meta:
+        model = CuttingProduct
+        fields = ["code", "geometry", "role", "cut_reference", "diameter", "can_height",
+                  "welding_height", "blank_length", "inside_diameter", "blank_diameter",
+                  "cans_per_blank", "reserve_band", "overlap_info", "default_reject_allowance",
+                  "source_document", "status"]
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.offer("cut_reference", _catalogue_condition())
+        self.offer("source_document", NOT_ARCHIVED)
+
+    def clean_default_reject_allowance(self) -> Decimal:
+        value = self.cleaned_data["default_reject_allowance"]
+        if value is not None and not 0 <= value < 1:
+            raise forms.ValidationError(_("Saisissez une fraction entre 0 et 1 (0.0125)."))
+        return value
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean() or self.cleaned_data
+        geometry, cut = data.get("geometry"), data.get("cut_reference")
+        rectangle = geometry == CuttingProduct.Geometry.RECTANGLE
+        if geometry:
+            self.require_fields(self.RECTANGLE if rectangle else ("blank_diameter",))
+        if geometry and cut:
+            expected = CutReference.RefType.FLAN if rectangle else CutReference.RefType.DISC
+            if cut.ref_type != expected:
+                self.add_error("cut_reference",
+                               _("La référence de coupe ne convient pas à la géométrie."))
+        return data
+
+
+class LayoutTemplateForm(BaseForm):
+    positive_fields = ("t1", "t2", "margin_side", "margin_top", "scroll_depth", "n", "m",
+                       "columns", "rows", "expected_count")
+    non_negative_fields = ("web", "min_edge_clearance")
+
+    class Meta:
+        model = LayoutTemplate
+        fields = ["product", "sheet", "strategy", "t1", "t2", "web", "margin_side",
+                  "margin_top", "min_edge_clearance", "scroll_depth", "n", "m", "columns",
+                  "rows", "expected_count", "drawing", "revision", "validation", "status"]
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        for name in ("product", "sheet", "drawing"):
+            self.offer(name, NOT_ARCHIVED)
+
+    def compatibility(self) -> dict[str, Any]:
+        """Data for the product → sheet → strategy lists. A template is what makes a pair
+        compatible, so every pair that physically fits is offered."""
+        products = list(self.fields["product"].queryset)  # type: ignore[attr-defined]
+        sheets = list(self.fields["sheet"].queryset)  # type: ignore[attr-defined]
+        return {
+            "products": {str(p.pk): {"geometry": p.geometry, "cans": p.cans_per_blank}
+                         for p in products},
+            "combos": [[str(p.pk), str(s.pk), code, True] for p in products for s in sheets
+                       for code in compatibility.strategies(p, s)],
+        }
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean() or self.cleaned_data
+        product, sheet = data.get("product"), data.get("sheet")
+        strategy = data.get("strategy")
+        if product and sheet and strategy:
+            if not strategy_fits(strategy, product, sheet):
+                self.add_error("strategy", _("Stratégie incompatible avec le produit "
+                                             "ou la feuille."))
+            elif not compatibility.physically_fits(product, sheet):
+                self.add_error("sheet", _("La pièce ne tient pas sur la feuille."))
+        if strategy:
+            flan = strategy == Strategy.FLAN_GUILLOTINE
+            self.require_fields(("t1", "t2") if flan else ("web", "margin_side", "margin_top"))
+        if data.get("validation") == LayoutTemplate.Validation.DRAWING:
+            self.require_fields(("drawing", "expected_count"))
+        return data
+
+
+class CanFormatForm(BaseForm):
+    positive_fields = ("line_speed",)
+
+    class Meta:
+        model = CanFormat
+        fields = ["name", "type", "line_speed", "status"]
+
+
+class FormatPartForm(BaseForm):
+    positive_fields = ("diameter",)
+
+    class Meta:
+        model = FormatPart
+        fields = ["role", "product", "source", "diameter"]
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        if "role" in self.fields:
+            self.fields["role"].choices = BLANK + [  # type: ignore[attr-defined]
+                c for c in CuttingProduct.Role.choices if c[0] != CuttingProduct.Role.TAB]
+        self.offer("product", NOT_ARCHIVED)
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean() or self.cleaned_data
+        role, source, product = data.get("role"), data.get("source"), data.get("product")
+        if source == FormatPart.Source.STAMPED:
+            self.require_fields(("product",))
+        if role == CuttingProduct.Role.BODY and source == FormatPart.Source.BOUGHT:
+            self.add_error("source", _("Le corps est toujours découpé sur place."))
+        if product and role and product.role != role:
+            self.add_error("product", _("Le produit ne correspond pas à ce rôle."))
+        if (source == FormatPart.Source.BOUGHT and role != CuttingProduct.Role.BODY
+                and not (data.get("diameter") or (product and product.diameter))):
+            self.add_error("diameter", _("Indiquez le diamètre pour valoriser la pièce."))
+        return data
+
+
+class BaseFormatPartFormSet(forms.BaseInlineFormSet):
+    def clean(self) -> None:
+        super().clean()
+        if any(self.errors):
+            return
+        roles = [f.cleaned_data["role"] for f in self.forms
+                 if f.cleaned_data.get("role") and not f.cleaned_data.get("DELETE")]
+        if len(roles) != len(set(roles)):
+            raise forms.ValidationError(_("Une seule pièce par rôle."))
+        two_piece = self.instance.type == CanFormat.Type.TWO_PIECE
+        if two_piece and CuttingProduct.Role.BOTTOM in roles:
+            raise forms.ValidationError(_("Un format 2 pièces n'a pas de fond séparé."))
+        needed = {CuttingProduct.Role.BODY, CuttingProduct.Role.TOP}
+        if not two_piece:
+            needed.add(CuttingProduct.Role.BOTTOM)
+        if self.instance.status == CanFormat.Status.ACTIVE and not needed <= set(roles):
+            raise forms.ValidationError(_("Un format actif doit avoir toutes ses pièces."))
+
+
+FormatPartFormSet = forms.inlineformset_factory(
+    CanFormat, FormatPart, form=FormatPartForm, formset=BaseFormatPartFormSet,
+    extra=3, max_num=3, validate_max=True)
+
+
+# --- Validation register (FR-14) ---------------------------------------------
+
+class RegisterItemForm(BaseForm):
+    class Meta:
+        model = RegisterItem
+        fields = ["ref", "source", "location", "original", "conflicting", "impact", "applied",
+                  "decision", "status", "sheets", "products"]
+        widgets = {name: forms.Textarea(attrs={"rows": 2}) for name in
+                   ("original", "conflicting", "impact", "applied", "decision")}
+
+
+# --- Catalogue filters (GET) --------------------------------------------------
+
+class CatalogueFilterForm(BootstrapMixin, forms.Form):
+    """Requirements §12: nature, geometry, status, version. Each list uses what applies."""
+    nature = forms.ChoiceField(label=_("Nature"), choices=BLANK + Nature.choices,
+                               required=False)
+    geometry = forms.ChoiceField(label=_("Géométrie"), required=False,
+                                 choices=BLANK + CuttingProduct.Geometry.choices)
+    status = forms.ChoiceField(label=_("Statut"), required=False,
+                               choices=BLANK + ReferenceModel.Status.choices)
+    version = forms.IntegerField(label=_("Version"), min_value=1, required=False)
+
+    def apply(self, queryset: QuerySet[Any]) -> QuerySet[Any]:
+        if not self.is_valid():
+            return queryset
+        fields = {f.name: f for f in queryset.model._meta.get_fields()}
+        for name, value in self.cleaned_data.items():
+            if value in (None, "") or name not in fields:
+                continue
+            # Dictionary rows point to a catalogue version; records carry a number.
+            lookup = "version__number" if name == "version" and fields[name].is_relation else name
+            queryset = queryset.filter(**{lookup: value})
+        return queryset
+
+
+# --- Article code import (FS §5.5) --------------------------------------------
+
+class ArticleCodeImportForm(BootstrapMixin, forms.Form):
+    """CSV with a `code` column and optional `sheet` (identifier) and `product` (code)."""
+    COLUMNS = ("code", "sheet", "product")
+    MAX_BYTES, MAX_ROWS = 1_000_000, 5000
+
+    file = forms.FileField(label=_("Fichier CSV"),
+                           validators=[FileExtensionValidator(["csv"])])
+
+    def clean_file(self) -> Dataset:
+        """A tablib Dataset: line, code, sheet, product."""
+        upload = self.cleaned_data["file"]
+        if upload.size > self.MAX_BYTES:
+            raise forms.ValidationError(_("Fichier trop volumineux (1 Mo au plus)."))
+        try:
+            lines = upload.read().decode("utf-8-sig").splitlines()
+        except UnicodeDecodeError:
+            raise forms.ValidationError(_("Enregistrez le fichier en « CSV UTF-8 ».")) from None
+        delimiter = ";" if lines and ";" in lines[0] else ","
+        reader = csv.reader(lines, delimiter=delimiter)
+        try:
+            header = [name.strip().lower() for name in next(reader, [])]
+            if "code" not in header:
+                raise forms.ValidationError(_("Colonne « code » absente."))
+            dataset = tablib.Dataset(headers=("line", *self.COLUMNS))
+            for cells in reader:
+                row = {name: cell.strip() for name, cell in zip(header, cells)}
+                if not any(row.values()):
+                    continue
+                if len(dataset) == self.MAX_ROWS:
+                    raise forms.ValidationError(_("5000 lignes au plus."))
+                dataset.append((reader.line_num, *(row.get(n, "") for n in self.COLUMNS)))
+        except csv.Error:
+            raise forms.ValidationError(_("Fichier CSV illisible.")) from None
+        if not len(dataset):
+            raise forms.ValidationError(_("Le fichier ne contient aucun code."))
+        return dataset
+
+
+# --- PSF builder and parser (FR-13) -------------------------------------------
+
+class _PsfTargetForm(BootstrapMixin, forms.Form):
+    """Optional records the code is checked against."""
+    sheet = forms.ModelChoiceField(Sheet.objects.select_related("dimension_code"),
+                                   label=_("Feuille"), required=False)
+    product = forms.ModelChoiceField(CuttingProduct.objects.select_related("cut_reference"),
+                                     label=_("Produit"), required=False)
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean() or self.cleaned_data
+        product, sheet = data.get("product"), data.get("sheet")
+        if product and sheet and compatibility.is_blocked(product, sheet):
+            self.add_error("product", compatibility.BLOCKED_MESSAGE)
+        return data
+
+
+class PsfGenerateForm(_PsfTargetForm):
+    """Choices come from the published catalogue passed in (BR-03)."""
+    dimension = forms.ChoiceField(label=_("Dimension"), required=False)
+    nature = forms.ChoiceField(label=_("Nature"), choices=list(psf.NATURES.items()))
+    ref_type = forms.ChoiceField(label=_("Type"), choices=list(psf.REF_TYPES.items()))
+    cut = forms.ChoiceField(label=_("Référence de coupe"))
+    execution = forms.ChoiceField(label=_("Exécution"), choices=list(psf.EXECUTIONS.items()))
+
+    def __init__(self, *args: Any, catalogue: psf.Catalogue | None, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        dimensions = catalogue.dimensions if catalogue else {}
+        cuts = catalogue.cuts if catalogue else {}
+        self.fields["dimension"].choices = BLANK + [  # type: ignore[attr-defined]
+            (code, f"{code} — {label}") for code, label in sorted(dimensions.items())]
+        self.fields["cut"].choices = BLANK + [  # type: ignore[attr-defined]
+            (cut, f"{cut} — {label}") for cut, (_type, label) in sorted(cuts.items())]
+
+
+class PsfParseForm(_PsfTargetForm):
+    code = forms.CharField(label=_("Code PSF"), max_length=20)
+
+    def clean_code(self) -> str:
+        return self.cleaned_data["code"].strip().upper()
+
+    field_order = ["code", "sheet", "product"]
