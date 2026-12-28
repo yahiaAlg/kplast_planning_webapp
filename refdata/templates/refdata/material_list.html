@@ -1,0 +1,6 @@
+{% extends "refdata/_list.html" %}
+{% block heading %}Matières premières{% endblock %}{% block h1 %}Matières premières{% endblock %}
+{% block actions %}{% if can_register %}<a class="btn btn-sm btn-primary" href="{% url 'refdata:material_create' %}"><i class="bx bx-plus" aria-hidden="true"></i> Nouvelle matière</a>{% endif %}{% endblock %}
+{% block filters %}{% for field in filter_form %}<div>{% include "refdata/_field.html" %}</div>{% endfor %}{% endblock %}
+{% block head %}<th>Désignation</th><th>Forme</th><th>Nuance / trempe</th><th>Code article</th><th>Statut</th>{% endblock %}
+{% block row %}<td><a href="{% url 'refdata:material_detail' o.pk %}">{{ o.designation }}</a></td><td>{{ o.get_supply_form_display }}</td><td>{{ o.grade|default:"—" }}</td><td>{{ o.article_code|default:"—" }}</td><td>{{ o.get_status_display }}</td>{% endblock %}

@@ -25,6 +25,8 @@
     offer(product, values(list, 0));
     var forProduct = list.filter(function (c) { return c[0] === product.value; });
     offer(sheet, values(forProduct, 1), product.value ? "" : "Choisissez d’abord un produit");
+    var own = data.products[product.value] && data.products[product.value].sheet;
+    if (!sheet.value && Array.from(sheet.options).some(function (o) { return o.value === own; })) sheet.value = own;
     var forPair = forProduct.filter(function (c) { return c[1] === sheet.value; });
     offer(strategy, values(forPair, 2), sheet.value ? "" : "Choisissez d’abord une feuille");
 
@@ -40,6 +42,7 @@
     return c[0] === chosen[0] && c[1] === chosen[1] && c[2] === chosen[2];
   })) all.checked = true;
 
+  product.addEventListener("change", function () { sheet.value = ""; });
   [product, sheet, all].forEach(function (s) { if (s.addEventListener) s.addEventListener("change", update); });
   window.strategyLabel = function (code) {
     var found = saved.get(strategy).find(function (o) { return o.value === code; });

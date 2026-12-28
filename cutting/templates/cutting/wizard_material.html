@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Matière première · Découpe{% endblock %}
+{% block content %}{% include "cutting/_steps.html" %}<h1 class="mb-3">Choisir la matière première</h1>
+<p class="d-flex flex-wrap gap-2"><a class="btn btn-sm btn-outline-secondary" href="{% url 'cutting:entry_list' %}"><i class="bx bx-history" aria-hidden="true"></i> Choisir dans l’historique</a><a class="btn btn-sm btn-outline-secondary" href="{% url 'cutting:wizard_typed' %}"><i class="bx bx-ruler" aria-hidden="true"></i> Saisir directement les dimensions</a></p>
+<form method="get" class="panel mb-3"><div class="row align-items-end">{% for field in filter_form %}<div class="col-sm-6 col-lg-3">{% include "refdata/_field.html" %}</div>{% endfor %}</div><button class="btn btn-outline-secondary"><i class="bx bx-filter-alt" aria-hidden="true"></i> Filtrer</button></form>
+<form method="post" action="{% url 'cutting:wizard_material' %}" class="panel" novalidate>{% csrf_token %}{% with field=form.material %}{% include "refdata/_field.html" %}{% endwith %}
+<div class="d-flex flex-wrap gap-2 mt-3"><button class="btn btn-primary">Continuer <i class="bx bx-right-arrow-alt" aria-hidden="true"></i></button><a class="btn btn-outline-secondary" href="{% url 'refdata:material_create' %}?next=wizard"><i class="bx bx-plus" aria-hidden="true"></i> Ajouter une matière première</a></div></form>{% endblock %}

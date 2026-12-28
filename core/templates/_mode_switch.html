@@ -1,0 +1,2 @@
+<form method="post" action="{% url 'core:set_display_mode' %}" class="btn-group btn-group-sm mb-3" role="group" aria-label="Mode d’affichage">{% csrf_token %}<input type="hidden" name="next" value="{{ next|default:request.get_full_path }}">
+{% include "_mode_buttons.html" %}</form>

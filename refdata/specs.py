@@ -4,6 +4,7 @@ from __future__ import annotations
 from engine.numbers import ZERO
 
 from typing import Any, Iterable
+from refdata import workbook
 from refdata.models import CatalogueVersion, CuttingProduct, LayoutTemplate, RegisterItem, Sheet, SourceDocument
 from engine import psf
 from engine.types import EngineError, ProductSpec, SheetSpec, TemplateParams
@@ -47,7 +48,8 @@ def published_catalogue() -> tuple[int | None, psf.Catalogue | None]:
 
 
 def sheet_code(sheet: Sheet) -> psf.SheetCode:
-    code = sheet.dimension_code.code if sheet.dimension_code else None
+    found = sheet.dimension_code  # a proposed place is not a code yet (BR-20)
+    code = found.code if found and found.version.published_at else None
     return psf.SheetCode(code, sheet.nature)  # type: ignore[arg-type]  # engine: no strict Optional
 
 
@@ -83,4 +85,8 @@ def browse_codes(catalogue: psf.Catalogue | None) -> list[dict[str, Any]]:
             "code": parsed.code if parsed else "",
             "designation": parsed.designation if parsed else "",
             "warning": warnings[0]["code"] if warnings else ""}
+        line = workbook.line(t.product.code, t.sheet.internal_id)
+        if line:
+            rows[t.sheet_id, t.product_id, execution].update(
+                code=line["code"], designation=line["designation"], warning="")
     return list(rows.values())

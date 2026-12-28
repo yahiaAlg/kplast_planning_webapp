@@ -97,7 +97,7 @@ DB_NAME=cutting_restore python manage.py check && DB_NAME=cutting_restore python
 ```bash
 export DJANGO_DEBUG=1 DB_PASSWORD=change-me
 python manage.py test
-python -m unittest engine.tests.test_layouts engine.tests.test_plan
+python -m unittest discover -s engine -t .
 ```
 
 Type check (development only): `pip install mypy django-stubs`, then

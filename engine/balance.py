@@ -52,3 +52,47 @@ def quantities(sheet: SheetSpec, per_sheet: int, demand: Decimal | int, reject: 
     sheets = ceil(demand * (1 + reject) / yield_per_sheet)  # BR-06
     mass = sheets * sheet.area * sheet.thickness * STEEL_DENSITY * Decimal("1e-9")
     return {"sheets": sheets, "surplus": int(sheets * yield_per_sheet - demand), "mass_kg": mass}
+
+
+def count_check(declared: int | None, computed: int | None) -> str:
+    """A bundle's declared pieces per sheet against the layout (FS §6.5), both as N x u.
+    The calculation keeps the computed count; a "mismatch" blocks release (BR-26)."""
+    if declared is None:
+        return "computed"
+    if computed is None:
+        return "unverified"  # no part dimensions: an indication only
+    return "confirmed" if declared == computed else "mismatch"
+
+
+def check_soudure(band: Decimal, overlap: Decimal | None) -> None:
+    """The weld overlap lies inside the reserved band (FS §11.5)."""
+    if band < 0:
+        raise EngineError("E-INPUT", "The welding band cannot be negative", "reserve_band")
+    if overlap is not None and not 0 <= overlap <= band:
+        raise EngineError("E-INPUT", "The weld overlap cannot exceed the reserved band", "overlap")
+
+
+@precise
+def soudure_shares(result: LayoutResult, sheet: SheetSpec, product: ProductSpec,
+                   overlap: Decimal | None = None) -> dict[str, Decimal]:
+    """Percentages of the sheet area: net + soudure + waste = 100, net + soudure = utilization.
+    `overlap` is the part of soudure that is lapped in the weld."""
+    areas, utilization = area_balance(result, sheet, product)
+    total, lapped = sheet.area, Decimal(0)
+    if result.geometry == "rectangle" and overlap is not None:
+        check_soudure(product.reserve_band, overlap)
+        lapped = result.count * overlap * product.welding_height
+    return split_shares(total, areas.get("welding_reserved", Decimal(0)), utilization, lapped)
+
+
+@precise
+def split_shares(total: Decimal, reserved: Decimal, utilization: Decimal,
+                 lapped: Decimal = Decimal(0)) -> dict[str, Decimal]:
+    """The same split from areas already known, such as a frozen plan's."""
+
+    def percent(area: Decimal) -> Decimal:
+        return (area * 100 / total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    soudure = percent(reserved)
+    return {"net": utilization - soudure, "soudure": soudure, "overlap": percent(lapped),
+            "waste": 100 - utilization}

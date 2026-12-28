@@ -179,6 +179,9 @@ class EstimateLine(TimeStampedModel):
     material = models.CharField(_("matière"), max_length=20, choices=Material)
     quantity = models.DecimalField(_("quantité"), max_digits=18, decimal_places=6)
     unit = models.CharField(_("unité"), max_length=10)
+    # Part of a sheet line's quantity: the coil side margins (FS §6.6); empty without them.
+    margin_scrap = models.DecimalField(_("dont chute de marges"), max_digits=18,
+                                       decimal_places=6, null=True, blank=True)
     sheets = models.PositiveBigIntegerField(_("feuilles"), null=True, blank=True)
     price = models.DecimalField(_("prix"), max_digits=16, decimal_places=2, null=True, blank=True)
     cost = models.DecimalField(_("coût"), max_digits=16, decimal_places=2, null=True, blank=True)

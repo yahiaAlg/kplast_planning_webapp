@@ -1,6 +1,6 @@
 from django.urls import path
 
-from cutting import views, views_outputs
+from cutting import views, views_entries, views_outputs, wizard
 
 app_name = "cutting"
 urlpatterns = [
@@ -18,9 +18,29 @@ urlpatterns = [
     path("jobs/<int:pk>/release/", views.job_release, name="job_release"),
     path("jobs/<int:pk>/execute/", views.job_execute, name="job_execute"),
     path("jobs/<int:pk>/cancel/", views.job_cancel, name="job_cancel"),
+    path("jobs/<int:pk>/unblock/", views.job_unblock, name="job_unblock"),
+    path("jobs/<int:pk>/code/", views.job_code, name="job_code"),
+    path("wizard/material/", wizard.material_step, name="wizard_material"),
+    path("wizard/typed/", wizard.typed_step, name="wizard_typed"),
+    path("wizard/dimensions/", wizard.dimensions_step, name="wizard_dimensions"),
+    path("wizard/check/", wizard.check_step, name="wizard_check"),
+    path("wizard/quantity/", wizard.quantity_step, name="wizard_quantity"),
+    path("wizard/confirm/", wizard.confirm_step, name="wizard_confirm"),
+    path("wizard/entry/<int:pk>/", wizard.start_from_entry, name="wizard_entry"),
+    path("wizard/bundle/<int:pk>/", wizard.bundle_count, name="wizard_bundle"),
+    path("entries/", views_entries.entry_list, name="entry_list"),
+    path("entries/<int:pk>/", views_entries.entry_detail, name="entry_detail"),
+    path("entries/<int:pk>/validate/", views_entries.entry_validate, name="entry_validate"),
+    path("entries/<int:pk>/correct/", views_entries.entry_correct, name="entry_correct"),
+    path("entries/<int:pk>/keep-code/", views_entries.entry_keep_code, name="entry_keep_code"),
+    path("entries/<int:pk>/variant/<int:material_pk>/", views_entries.entry_variant,
+         name="entry_variant"),
+    path("entries/variants/<int:pk>/validate/", views_entries.variant_validate,
+         name="variant_validate"),
     path("plans/", views.plan_list, name="plan_list"),
     path("reports/", views.report_list, name="report_list"),
     path("jobs/<int:pk>/rev/<int:rev>/plan.svg", views_outputs.plan_svg, name="plan_svg"),
+    path("jobs/<int:pk>/rev/<int:rev>/image.svg", views_outputs.simple_image, name="simple_image"),
     path("jobs/<int:pk>/rev/<int:rev>/plan/print/", views_outputs.plan_print, name="plan_print"),
     path("jobs/<int:pk>/rev/<int:rev>/summary/print/", views_outputs.summary_print, name="summary_print"),
     path("jobs/<int:pk>/rev/<int:rev>/summary.csv", views_outputs.summary_csv, name="summary_csv"),

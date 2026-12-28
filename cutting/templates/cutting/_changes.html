@@ -1,0 +1,1 @@
+<dl class="row">{% for field in form %}{% if field.value %}<dt class="col-sm-4">{{ field.label }}</dt><dd class="col-sm-8">{% if field.field.choices %}{% for value, label in field.field.choices %}{% if value == field.value %}{{ label }}{% endif %}{% endfor %}{% else %}{{ field.value }}{% endif %}</dd>{% endif %}{% endfor %}</dl>

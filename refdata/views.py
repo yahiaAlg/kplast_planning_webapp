@@ -5,6 +5,12 @@ Templates to write later:
   refdata/format_form.html  form, formset, object, title
   refdata/*_list.html       page_obj, query, can_edit (+ filter_form on filtered lists)
   refdata/*_detail.html     object, can_edit, plus what each view adds
+  refdata/material_list.html   page_obj, filter_form (GET), query, can_edit, can_register
+  refdata/material_form.html   form (`duplicate`: article to show), object, title
+  refdata/material_detail.html object, sheets, can_edit, can_validate, notices (declared
+                            count: actions as in cutting.views, without "correct_dimensions",
+                            which needs an order). POST material_status with `action`=validate,
+                            archive or restore
   refdata/compatibility.html form, sheets, rows (product, cells), can_edit
   refdata/psf_builder.html  generate_form, parse_form, version, codes
   refdata/psf_import.html   form (multipart), version, report (None, or total, accepted,
@@ -12,7 +18,7 @@ Templates to write later:
 """
 from __future__ import annotations
 
-from typing import Any, Callable, TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING, cast
 from django.db.models import QuerySet
 from django.forms import BaseModelForm
 from django.http import FileResponse, HttpRequest, HttpResponse
@@ -20,28 +26,35 @@ if TYPE_CHECKING:
     from django_stubs_ext import StrOrPromise
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-from core.http import paginate, require_capability, serve_upload
+from core.http import paginate, redirect_back, require_capability, serve_upload
+from core.errors import ServiceError
 from core.permissions import can, is_admin
-from refdata import compatibility
+from cutting.notices import material_notices
+from refdata import compatibility, services
 from refdata.forms import (ArticleCodeImportForm, CanFormatForm, CatalogueFilterForm, CatalogueVersionForm,
                            CompatibilityForm,
                            CutReferenceForm, CuttingProductForm, DimensionCodeForm,
-                           FormatPartFormSet, LayoutTemplateForm, PsfGenerateForm, PsfParseForm,
-                           RegisterItemForm, SheetForm, SourceDocumentForm)
-from refdata.models import (CanFormat, CatalogueVersion, CutReference, CuttingProduct,
-                            DimensionCode, LayoutTemplate, RegisterItem, Sheet, SourceDocument)
+                           FormatPartFormSet, LayoutTemplateForm, MaterialListFilterForm,
+                           PsfGenerateForm, PsfParseForm, RawMaterialForm, RegisterItemForm,
+                           SheetForm, SourceDocumentForm)
+from refdata.models import (RESERVED_VERSION, CanFormat, CatalogueVersion, CutReference, CuttingProduct,
+                            DimensionCode, LayoutTemplate, RawMaterial, RegisterItem, Sheet,
+                            SourceDocument)
 from refdata.resources import ArticleCodeResource
 from refdata.specs import browse_codes, published_catalogue, register_warnings
 
 view_access = require_capability("view")
 edit_access = require_capability("edit_reference")
+register_access = require_capability("register_material")
 get_or_post = require_http_methods(["GET", "POST"])
 
 
@@ -109,7 +122,9 @@ def version_detail(request: HttpRequest, pk: int) -> HttpResponse:
 def version_publish(request: HttpRequest, pk: int) -> HttpResponse:
     with transaction.atomic():
         version = get_object_or_404(CatalogueVersion.objects.select_for_update(), pk=pk)
-        if version.published_at:
+        if version.number == RESERVED_VERSION:
+            messages.error(request, _("Les codes proposés ne se publient pas."))
+        elif version.published_at:
             messages.error(request, _("Version déjà publiée."))
         else:
             version.published_at = timezone.now()
@@ -165,6 +180,113 @@ def cut_edit(request: HttpRequest, pk: int) -> HttpResponse:
 
 
 # --- Sheets and cutting products ---------------------------------------------
+
+# --- Raw material articles (FS §6.3) ----------------------------------------
+
+@login_required
+@view_access
+@require_GET
+def material_list(request: HttpRequest) -> HttpResponse:
+    form = MaterialListFilterForm(request.GET or None)
+    return _page(request, "material_list", {
+        "filter_form": form, "can_register": can(request.user, "register_material"),
+        **paginate(request, form.apply(RawMaterial.objects.all()))})
+
+
+@login_required
+@register_access
+@get_or_post
+def material_create(request: HttpRequest) -> HttpResponse:
+    """Saved as `draft`. `?next=wizard` returns to step 1 with the article selected,
+    `?next=typed` to the typed dimensions. A GET may fill the size fields (FS §10.1)."""
+    form = RawMaterialForm(request.POST or None, initial={
+        name: request.GET[name] for name in (
+            "supply_form", "nature", "thickness", "width", "sheet_length", "profile")
+        if name in request.GET})
+    if request.method == "POST" and form.is_valid():
+        data = dict(form.cleaned_data)
+        confirmed = data.pop("confirm_duplicate")
+        try:
+            material = services.register_material(
+                cast(User, request.user), confirm_duplicate=confirmed, **data)
+        except ServiceError as error:
+            form.add_service_error(error)
+        else:
+            messages.success(request, _("Matière enregistrée, à valider."))
+            step = {"wizard": "cutting:wizard_material", "typed": "cutting:wizard_typed"}.get(
+                request.GET.get("next", ""))
+            if step:
+                return redirect(f"{reverse(step)}?material={material.pk}")
+            return redirect("refdata:material_detail", material.pk)
+    return _page(request, "material_form", {
+        "form": form, "object": None, "title": _("Nouvelle matière première")})
+
+
+@login_required
+@view_access
+@require_GET
+def material_detail(request: HttpRequest, pk: int) -> HttpResponse:
+    material = get_object_or_404(RawMaterial.objects.select_related("declared_product"), pk=pk)
+    return _page(request, "material_detail", {
+        "object": material, "sheets": material.sheets.select_related("dimension_code"),
+        "can_validate": can(request.user, "validate_entries"),
+        "can_order": can(request.user, "create_jobs"),
+        "notices": material_notices(cast(User, request.user), material)})
+
+
+@login_required
+@edit_access
+@require_POST
+def material_count(request: HttpRequest, pk: int) -> HttpResponse:
+    """"Corriger le nombre déclaré" (FS §6.5); `next` returns to the order's page."""
+    material = get_object_or_404(RawMaterial, pk=pk)
+    value = request.POST.get("declared_count", "")
+    try:
+        services.correct_declared_count(
+            cast(User, request.user), material, int(value) if value.isdecimal() else 0)
+    except ServiceError as error:
+        messages.error(request, str(error.message))
+    else:
+        messages.success(request, _("Enregistré."))
+    return redirect_back(request, reverse("refdata:material_detail", args=[pk]))
+
+
+@login_required
+@edit_access
+@get_or_post
+def material_edit(request: HttpRequest, pk: int) -> HttpResponse:
+    material = get_object_or_404(RawMaterial, pk=pk)
+    form = RawMaterialForm(request.POST or None, instance=material)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, _("Enregistré."))
+        return redirect("refdata:material_detail", pk)
+    return _page(request, "material_form", {
+        "form": form, "object": material, "title": _("Matière première")})
+
+
+@login_required
+@view_access
+@require_POST
+def material_status(request: HttpRequest, pk: int) -> HttpResponse:
+    """Each service checks its own capability."""
+    material = get_object_or_404(RawMaterial, pk=pk)
+    action = request.POST.get("action")
+    try:
+        if action == "validate":
+            services.validate_material(cast(User, request.user), material)
+        elif action in ("archive", "restore"):
+            services.set_material_archived(cast(User, request.user), material, action == "archive")
+        else:
+            raise ServiceError("E-INPUT", _("Action inconnue."), "action", 400)
+    except ServiceError as error:
+        if error.status == 403:
+            raise PermissionDenied from None
+        messages.error(request, str(error.message))
+    else:
+        messages.success(request, _("Enregistré."))
+    return redirect("refdata:material_detail", pk)
+
 
 @login_required
 @view_access

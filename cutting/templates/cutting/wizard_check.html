@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Vérification · Découpe{% endblock %}
+{% block content %}{% include "cutting/_steps.html" %}<h1 class="mb-3">Vérification du code</h1>
+{% include "_mode_switch.html" %}
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+<div class="alert alert-{% if result.kind == 'match' %}success{% else %}warning{% endif %}"><h2 class="h5"><i class="bx {% if result.kind == 'match' %}bx-check-circle{% else %}bx-error{% endif %}" aria-hidden="true"></i> {{ report.title }}</h2><p class="mb-0">{{ report.message }}</p>
+{% for x in report.hints %}<p class="mb-0 mt-2">{{ x.message }}</p>{% endfor %}</div>
+{% if entry %}<section class="panel mb-3"><h2 class="h5">{{ entry.article_code|default:"Sans code" }} · {{ entry.designation }}</h2><p class="mb-0">{{ entry.get_status_display }}{% if order_material %} · matière : {{ order_material }}{% endif %}</p>
+{% if report.differences %}<ul class="mt-2 mb-0">{% for x in report.differences %}<li>{{ x.message }}</li>{% endfor %}</ul>{% endif %}
+{% if report.notices %}<h3 class="h6 mt-3">À noter</h3><ul class="mb-0">{% for x in report.notices %}<li>{{ x.message }}</li>{% endfor %}</ul>{% endif %}</section>{% endif %}
+<form method="post" class="d-flex flex-wrap gap-2">{% csrf_token %}
+{% if entry %}<input type="hidden" name="entry" value="{{ entry.pk }}"><button class="btn btn-primary" name="action" value="use">Utiliser cette entrée</button>{% endif %}
+{% if can_keep %}<button class="btn btn-outline-secondary" name="action" value="keep">Garder comme nouvelle entrée</button>{% endif %}
+<a class="btn btn-outline-secondary" href="{% url 'cutting:wizard_dimensions' %}">Corriger la saisie</a></form>{% endblock %}

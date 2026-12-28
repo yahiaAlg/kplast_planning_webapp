@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% load records %}
+{% block title %}Variante de disposition · Découpe{% endblock %}
+{% block content %}<h1 class="mb-1">Variante de disposition</h1>
+<p class="mb-3">{{ object.article_code }} · {{ object.designation }}<br>Matière : {{ material }}<br>Stratégie : {{ strategy }}</p>
+{% if error and error.code != "E-CONFIRM" %}<div class="alert alert-danger" role="alert">{{ error.message }}</div>{% endif %}
+<form method="post" class="panel" novalidate>{% csrf_token %}{% include "_mode_in_form.html" %}{{ form.non_field_errors }}<p class="form-text">Un paramètre laissé vide garde celui de l’entrée. La variante doit donner le nombre déclaré.</p><div class="row">{% for field in form %}{% if field.name != "confirmed" %}<div class="col-sm-6 col-lg-4">{% include "refdata/_field.html" %}</div>{% endif %}{% endfor %}</div>
+<button class="btn btn-primary">Enregistrer la variante</button> <a class="btn btn-link" href="{% url 'refdata:material_detail' material.pk %}">Annuler</a>{% if error.code == "E-CONFIRM" %}<dialog class="popup" data-popup open aria-labelledby="confirm-title"><h2 class="h4" id="confirm-title">Confirmer la variante ?</h2><p>{{ error.message }}</p>{% include "cutting/_changes.html" %}<div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-primary" data-dismiss data-default>Corriger la saisie</button><button class="btn btn-outline-secondary" name="confirmed" value="on">Confirmer la variante</button></div></dialog>{% endif %}</form>{% endblock %}
+{% block scripts %}{% load static %}{% if error.code == "E-CONFIRM" %}<script src="{% static 'js/popup.js' %}"></script>{% endif %}{% endblock %}

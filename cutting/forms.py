@@ -2,7 +2,7 @@
 by cutting.services; these forms validate input only."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Mapping
 from django.db.models import QuerySet
 from cutting.models import CuttingJob, PlanRevision
 from decimal import Decimal
@@ -12,10 +12,13 @@ from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
 from core.forms import BootstrapMixin
+from cutting.codecheck import FIELDS
+from cutting.entries import OVERRIDES
 from cutting.models import Approval, CuttingJob
-from refdata import compatibility
+from refdata import compatibility, workbook
 from refdata.forms import BLANK, NOT_ARCHIVED, REQUIRED, strategy_fits
-from refdata.models import CuttingProduct, LayoutTemplate, Sheet, Strategy
+from refdata.models import (CuttingProduct, FormerCode, LayoutTemplate, LayoutVariant, PsfEntry, RawMaterial,
+                            Sheet, Strategy)
 
 ACTIVE = Q(status=CuttingProduct.Status.ACTIVE)
 INCOMPATIBLE = _("Stratégie incompatible avec le produit ou la feuille.")
@@ -119,7 +122,9 @@ class _JobInputsForm(LockForm):
         products = list(self.fields["product"].queryset)  # type: ignore[attr-defined]
         sheets = list(self.fields["sheet"].queryset)  # type: ignore[attr-defined]
         return {
-            "products": {str(p.pk): {"geometry": p.geometry, "cans": p.cans_per_blank}
+            "products": {str(p.pk): {"geometry": p.geometry, "cans": p.cans_per_blank,
+                                  "sheet": next((str(s.pk) for s in sheets
+                                                 if s.internal_id == workbook.sheet_of(p.code)), "")}
                          for p in products},
             "combos": [[str(p.pk), str(s.pk), code, (p.pk, s.pk, code) in templated]
                        for p in products for s in sheets if (p.pk, s.pk) in usable
@@ -155,6 +160,81 @@ class JobCreateForm(_JobInputsForm):
     def inputs(self) -> dict[str, Any]:
         """Keyword arguments of services.create_job()."""
         return {**self.changes(), "unit": self.cleaned_data["unit"]}
+
+
+class QuantityForm(BootstrapMixin, forms.Form):
+    """Wizard step 4 (FS §10.1)."""
+    quantity = _quantity()
+    unit = forms.ChoiceField(label=_("Unité"), choices=CuttingJob.Unit.choices,
+                             initial=CuttingJob.Unit.BLANKS)
+    reject_allowance = _allowance()
+
+
+class BundleForm(BootstrapMixin, forms.Form):
+    """Pieces per sheet of a bundle (FS §6.5): a declared count, or an estimate from a saved
+    entry or a PSF code. `candidates` lists the entries sharing a code."""
+    DECLARED, ESTIMATE = "declared", "estimate"
+
+    mode = forms.ChoiceField(label=_("Mode"), choices=[
+        (DECLARED, _("Nombre déclaré")), (ESTIMATE, _("Estimation par codification"))])
+    declared_count = forms.IntegerField(label=_("Pièces par feuille déclarées"), min_value=1,
+                                        max_value=10**9, required=False)
+    code = forms.CharField(label=_("Code PSF"), max_length=9, required=False)
+    entry = forms.ModelChoiceField(
+        PsfEntry.objects.exclude(status=PsfEntry.Status.ARCHIVED).select_related(
+            "sheet", "template__sheet", "product__cut_reference"),
+        label=_("Entrée enregistrée"), required=False)
+    quantity = _quantity(required=False)
+    unit = forms.ChoiceField(label=_("Unité"), choices=CuttingJob.Unit.choices, required=False)
+    reject_allowance = _allowance()
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean() or self.cleaned_data
+        self.candidates: list[PsfEntry] = []
+        data["unit"] = data.get("unit") or CuttingJob.Unit.CANS
+        if data.get("mode") == self.DECLARED:
+            for name in ("declared_count", "quantity"):
+                if not data.get(name) and name not in self.errors:
+                    self.add_error(name, REQUIRED)
+        elif data.get("mode") == self.ESTIMATE and not data.get("entry"):
+            code = (data.get("code") or "").strip().upper()
+            if not code:
+                self.add_error("code", REQUIRED)
+                return data
+            # A former code stays valid (FS §5.9).
+            found = list(self.fields["entry"].queryset.filter(  # type: ignore[attr-defined]
+                Q(article_code=code) | Q(former_codes__code=code)).distinct())
+            if not found:
+                self.add_error("code", _("Aucune entrée enregistrée pour ce code."))
+            elif len(found) > 1:
+                self.candidates = found
+                self.add_error("entry", _("Plusieurs entrées portent ce code : choisissez."))
+            else:
+                data["entry"] = found[0]
+        return data
+
+
+class NewEntryForm(BootstrapMixin, forms.Form):
+    """Confirmation of a new codification (FS §10.2, BR-19): the box, and each of `values`
+    typed again (`retype_<field>`)."""
+    checked = forms.BooleanField(
+        label=_("J'ai vérifié ces valeurs sur la fiche technique ou le plan"))
+
+    def __init__(self, *args: Any, values: Mapping[str, Any],
+                 labels: Mapping[str, Any] | None = None, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.values = {f"retype_{name}": value for name, value in values.items()}
+        for name, value in values.items():
+            field = forms.DecimalField(label=str((labels or {}).get(name) or FIELDS[name]), max_digits=9, decimal_places=3)
+            field.widget.attrs.update({"class": "form-control", "autocomplete": "off"})
+            self.fields[f"retype_{name}"] = field
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean() or self.cleaned_data
+        for name, value in self.values.items():
+            if name in data and data[name] != value:
+                self.add_error(name, _("Cette valeur diffère de la saisie de l'étape 2."))
+        return data
 
 
 def _reason_field(required: bool) -> forms.CharField:
@@ -214,3 +294,89 @@ class JobFilterForm(BootstrapMixin, forms.Form):
         if self.cleaned_data["status"]:
             queryset = queryset.filter(status=self.cleaned_data["status"])
         return queryset
+
+
+def _size(label: Any) -> forms.DecimalField:
+    return forms.DecimalField(label=label, required=False, min_value=0, max_digits=9,
+                              decimal_places=3)
+
+
+class EntryFilterForm(BootstrapMixin, forms.Form):
+    """Search of the saved entries (FS §5.6). `q` also finds former codes. The raw material is
+    the entry's own article or one it has a layout variant on. Archived entries are listed only
+    when that status is asked for."""
+    q = forms.CharField(label=_("Code ou désignation"), required=False)
+    diameter = _size(_("Diamètre"))
+    can_height = _size(_("Hauteur boîte"))
+    material = forms.ModelChoiceField(RawMaterial.objects.all(), label=_("Matière première"),
+                                      required=False)
+    status = forms.ChoiceField(label=_("Statut"), required=False,
+                               choices=BLANK + PsfEntry.Status.choices)
+
+    def apply(self, queryset: QuerySet[PsfEntry]) -> QuerySet[PsfEntry]:
+        self.is_valid()  # an invalid value filters nothing
+        data = getattr(self, "cleaned_data", {})
+        if status := data.get("status"):
+            queryset = queryset.filter(status=status)
+        else:
+            queryset = queryset.exclude(status=PsfEntry.Status.ARCHIVED)
+        if q := data.get("q"):
+            former = FormerCode.objects.filter(code__icontains=q).values("entry")
+            queryset = queryset.filter(Q(article_code__icontains=q) | Q(designation__icontains=q)
+                                       | Q(pk__in=former))
+        for name in ("diameter", "can_height"):
+            if data.get(name) is not None:
+                queryset = queryset.filter(**{f"product__{name}": data[name]})
+        if material := data.get("material"):
+            variants = LayoutVariant.objects.filter(raw_material=material).values("entry")
+            queryset = queryset.filter(Q(sheet__raw_material=material) | Q(pk__in=variants))
+        return queryset
+
+
+class VariantForm(BootstrapMixin, forms.Form):
+    """Technical parameters of a layout variant (FS §6.5); an empty one keeps the entry's.
+    `confirmed` is the popup's answer (BR-19)."""
+    NAMES = ("t1", "t2", "web", "margin_side", "margin_top", "min_edge_clearance", "scroll_depth")
+    MAY_BE_ZERO = ("web", "min_edge_clearance")
+    REQUIRE_PARAM = True
+
+    confirmed = forms.BooleanField(label=_("Je confirme cette variante"), required=False)
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        assert set(self.NAMES) == OVERRIDES
+        for name in self.NAMES:
+            label = LayoutTemplate._meta.get_field(name).verbose_name  # type: ignore[union-attr]
+            field = _size(label)
+            field.widget.attrs.update({"class": "form-control", "data-unit": "mm"})
+            self.fields[name] = field
+        self.order_fields((*self.NAMES, "confirmed"))
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean() or {}
+        for name in self.NAMES:
+            if data.get(name) == 0 and name not in self.MAY_BE_ZERO:
+                self.add_error(name, _("La valeur doit être positive."))
+        if self.REQUIRE_PARAM and not self.errors and not self.params():
+            self.add_error(None, _("Saisissez au moins un paramètre."))
+        return data
+
+    def params(self) -> dict[str, Decimal]:
+        return {name: self.cleaned_data[name] for name in self.NAMES
+                if self.cleaned_data.get(name) is not None}
+
+
+class CorrectionForm(VariantForm):
+    """Layout of a corrected entry (FS §5.6), posted with the dimensions of wizard step 2; an
+    empty parameter keeps the entry's."""
+    REQUIRE_PARAM = False
+
+    strategy = forms.ChoiceField(label=_("Stratégie"), required=False,
+                                 choices=BLANK + Strategy.choices)
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.fields["confirmed"].label = _("Je confirme cette correction")
+        self.fields["strategy"].widget.attrs["class"] = "form-select"
+        self.order_fields(("strategy", *self.NAMES, "confirmed"))
+

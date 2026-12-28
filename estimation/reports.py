@@ -49,10 +49,11 @@ def csv_table(estimate: Estimate) -> tuple[list[Any], list[Any]]:
     used = estimate.versions_used
     parts = dict(CuttingProduct.Role.choices)
     header = [_("Mois"), _("Format"), _("Pièce"), _("Matière"), _("Quantité"), _("Unité"),
-              _("Feuilles"), _("Prix"), _("Coût (DZD)"), _("Version taux"), _("Version prix")]
+              _("Feuilles"), _("Prix"), _("Coût (DZD)"), _("Version taux"), _("Version prix"),
+              _("Dont chute de marges")]
     rows = [[f"{line.month:%Y-%m}", line.can_format.name, line.get_part_display(),
              line.get_material_display(), line.quantity, line.unit, line.sheets, line.price,
-             line.cost, line.rate_version, line.price_version]
+             line.cost, line.rate_version, line.price_version, line.margin_scrap]
             for line in lines_of(estimate)]
     total = _("Sous-total partiel") if estimate.is_partial else _("Total")
     rows += [[total, "", "", "", "", "", "", "", priced_total(estimate)], [],

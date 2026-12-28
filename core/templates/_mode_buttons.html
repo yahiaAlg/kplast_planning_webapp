@@ -1,0 +1,2 @@
+<button name="display_mode" value="simple" class="btn btn-outline-secondary{% if display_mode == 'simple' %} active{% endif %}" aria-pressed="{% if display_mode == 'simple' %}true{% else %}false{% endif %}">Simplifié</button>
+<button name="display_mode" value="technical" class="btn btn-outline-secondary{% if display_mode != 'simple' %} active{% endif %}" aria-pressed="{% if display_mode != 'simple' %}true{% else %}false{% endif %}">Technique</button>

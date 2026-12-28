@@ -34,6 +34,7 @@ class ServiceError(Exception):
     def __init__(self, code: str, message: StrOrPromise, field: str = "", status: int = 409) -> None:
         super().__init__(str(message))
         self.code, self.message, self.field, self.status = code, message, field, status
+        self.entry: int | None = None  # id of the PSF entry an E-MATCH proposes
 
     @classmethod
     def from_engine(cls, error: EngineError) -> ServiceError:

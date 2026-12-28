@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% load records %}
+{% block title %}Valider une entrée · Découpe{% endblock %}
+{% block content %}<h1 class="mb-3">Valider l’entrée</h1>
+{% if error %}<div class="alert alert-danger" role="alert">{{ error.message }}</div>{% endif %}
+{% include "_mode_switch.html" %}
+{% include "cutting/_entry_facts.html" %}
+{% if validation %}<section class="panel mb-3"><h2 class="h5">Effet de la validation</h2><p>Code attribué : <strong>{{ validation.code|default:"aucun" }}</strong></p>
+{% if validation.moves %}<div class="alert alert-warning">Des codes publiés sont décalés : {% for old, new in validation.moves %}{{ old }} → {{ new }}{% if not forloop.last %}, {% endif %}{% endfor %}. Une nouvelle version du catalogue sera publiée.</div>{% endif %}
+{% if validation.entries %}<div class="table-responsive"><table class="table table-sm"><thead><tr><th>Entrée touchée</th><th>Ancien code</th><th>Nouveau code</th></tr></thead><tbody>{% for e, former, new in validation.entries %}<tr><td>{{ e.designation }}</td><td>{{ former }}</td><td>{{ new }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if validation.revisions %}<p class="mb-1">Plans imprimés avec un code qui change (jamais réécrits) :</p><ul>{% for p in validation.revisions %}<li>{{ p.job.number }} · rév. {{ p.rev }}</li>{% endfor %}</ul>{% endif %}
+<form method="post">{% csrf_token %}{% for old, new in validation.moves %}<input type="hidden" name="move" value="{{ old }}:{{ new }}">{% endfor %}<button class="btn btn-primary">Confirmer la validation</button></form></section>{% endif %}
+<a class="btn btn-link" href="{% url 'cutting:entry_detail' object.pk %}">Retour à l’entrée</a>{% endblock %}

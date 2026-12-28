@@ -48,7 +48,7 @@ TEMPLATES = [{
         "django.template.context_processors.request",
         "django.contrib.auth.context_processors.auth",
         "django.contrib.messages.context_processors.messages",
-        "core.context_processors.navigation",
+        "core.context_processors.navigation", "cutting.context_processors.attention",
     ]},
 }]
 # Dev mode (DJANGO_DEBUG=1) uses a SQLite file; DB_ENGINE=postgresql overrides it. Production is
@@ -69,7 +69,7 @@ else:
         "USER": unquote(url.username or "") or os.getenv("DB_USER", "cutting"),
         "PASSWORD": unquote(url.password or "") or os.getenv("DB_PASSWORD", ""),
         "HOST": url.hostname or os.getenv("DB_HOST", "localhost"),
-        "PORT": str(url.port or os.getenv("DB_PORT", "5432")),
+        "PORT": str(url.port) if url.port else os.getenv("DB_PORT", "5432"),
     }}
 LANGUAGE_CODE = "fr"
 LANGUAGES = [("fr", "Français")]  # add a language here once its catalogue exists

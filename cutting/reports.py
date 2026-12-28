@@ -3,12 +3,17 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 from decimal import Decimal
+from engine.material import coil_usage
+from engine.numbers import EPS
+from refdata import workbook
 from cutting.models import CuttingJob, PlanRevision
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from django_stubs_ext import StrOrPromise
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.utils.formats import date_format
+from django.utils.timezone import localtime
 from django.utils.translation import gettext as _
 
 from refdata.models import Strategy
@@ -22,7 +27,8 @@ def _number(value: object) -> Decimal | None:
 
 
 def warning_texts(snapshot: Mapping[str, Any]) -> list[str]:
-    return sorted(" ".join(filter(None, (w["code"], w.get("register", ""))))
+    return sorted(" ".join(filter(None, (w["code"], w.get("register", ""), w.get("declared"),
+                                         w.get("computed"))))
                   for w in snapshot["plan"]["warnings"])
 
 
@@ -34,14 +40,58 @@ def area_rows(snapshot: Mapping[str, Any]) -> list[dict[str, Any]]:
             for key, label in AREAS.items() if key in areas]
 
 
+def _sheet_label(s: dict[str, Any]) -> str:
+    scroll = s["profile"] == "scroll"
+    return workbook.sheet_label(s["internal_id"], s["nature"], s["thickness"],
+                                s["height" if scroll else "width"],
+                                s["mean_width" if scroll else "length"])
+
+
+def coil_figures(snapshot: Any) -> dict[str, Any] | None:
+    """Coil steel and margin scrap, per sheet and for the order (FS §6.6, BR-27). None
+    without side margins. Outside the sheet area balance."""
+    refs = snapshot["references"]
+    sheet = refs["sheet"]
+    mode = sheet.get("margin_mode") or "none"
+    if mode == "none":
+        return None
+    scroll = sheet["profile"] == "scroll"
+    width, length, thickness = (Decimal(sheet[k]) for k in (
+        "height" if scroll else "width", "mean_width" if scroll else "length", "thickness"))
+    material = refs.get("raw_material")
+    if material:
+        coil = Decimal(material["width"])
+    elif mode == "percent":  # frozen before the article was kept: from the margins
+        coil = (width / (1 - Decimal(sheet["margin_percent"]) / 100)).quantize(EPS)
+    else:
+        coil = width + Decimal(sheet["margin_left"]) + Decimal(sheet["margin_right"])
+    if coil == width:
+        return None
+    sheets = snapshot["plan"]["result"].get("sheets")
+    return {"coil_width": coil, "length": length, "thickness": thickness, "sheets": sheets,
+            "sheet": coil_usage(1, coil, width, length, thickness),
+            "order": coil_usage(int(sheets), coil, width, length, thickness) if sheets else None}
+
+
+def code_label(snapshot: Any) -> str:
+    """The code with the catalogue version it is read in (FS §5.9, §11.1): codes may move."""
+    code, version = snapshot["psf_code"], snapshot.get("catalogue_version")
+    if not code:
+        return "—"
+    return _("%(code)s (catalogue v%(version)s)") % {
+        "code": code, "version": version} if version else code
+
+
 def title_block(revision: PlanRevision) -> dict[str, Any]:
     """DS §7.6."""
-    snapshot = revision.snapshot
+    snapshot = revision.frozen
     refs = snapshot["references"]
     sheet, drawing = refs["sheet"], refs["drawing"] or {}
     return {
-        "psf_code": snapshot["psf_code"], "designation": snapshot["designation"],
-        "product": refs["product"]["code"], "sheet": sheet["internal_id"],
+        "code_label": code_label(snapshot),
+        "psf_code": (code := snapshot["psf_code"]), "designation": (name := snapshot["designation"]),
+        "product": workbook.product_label(refs["product"]["code"], code, name),
+        "sheet": _sheet_label(sheet),
         "thickness": sheet["thickness"], "grade": sheet["grade"],
         "drawing": drawing.get("number", ""),
         "drawing_revision": (refs["template"] or {}).get("revision") or drawing.get("revision", ""),
@@ -53,7 +103,7 @@ def title_block(revision: PlanRevision) -> dict[str, Any]:
 
 
 def summary_rows(revision: PlanRevision) -> list[Any]:
-    snapshot = revision.snapshot
+    snapshot = revision.frozen
     plan, inputs, block = snapshot["plan"], snapshot["inputs"], title_block(revision)
     result = plan["result"]
     rows = [
@@ -70,16 +120,25 @@ def summary_rows(revision: PlanRevision) -> list[Any]:
         (_("Feuilles"), result.get("sheets")), (_("Excédent"), result.get("surplus")),
         (_("Masse (kg)"), _number(result.get("mass_kg"))),
         (_("Rendement (%)"), _number(result["utilization_pct"]))]
+    coil = coil_figures(snapshot)
+    if coil and coil["order"]:
+        rows += [(_("Acier de bobine (kg)"), coil["order"]["coil_kg"]),
+                 (_("Chute de marges (kg)"), coil["order"]["scrap_kg"])]
     for area in area_rows(snapshot):
         rows += [(f'{area["label"]} (mm²)', area["mm2"]), (f'{area["label"]} (%)', area["pct"])]
     rows.append((_("Avertissements"), ", ".join(warning_texts(snapshot))))
+    unblock = getattr(revision, "count_unblock", None)  # not in the snapshot: decided later
+    if unblock:
+        rows.append((_("Lancement débloqué"), _("%(reason)s (%(user)s, %(date)s)") % {
+            "reason": unblock.reason, "user": unblock.user,
+            "date": date_format(localtime(unblock.at), "d/m/Y")}))
     rows.append(("SHA-256", revision.snapshot_sha256))
     return rows
 
 
 def trail(revision: PlanRevision) -> list[dict[str, Any]]:
     """Inputs → formulas → intermediate values (FS §13)."""
-    snapshot = revision.snapshot
+    snapshot = revision.frozen
     plan, inputs = snapshot["plan"], snapshot["inputs"]
     refs, result, areas = snapshot["references"], plan["result"], plan["area_mm2"]
     product, sheet = refs["product"], refs["sheet"]

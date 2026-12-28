@@ -60,9 +60,23 @@ class Profile(models.Model):
         LIGHT = "light", _("Clair")
         DARK = "dark", _("Sombre")
 
+    class DisplayMode(models.TextChoices):  # FS §11.5
+        SIMPLE = "simple", _("Simplifié")
+        TECHNICAL = "technical", _("Technique")
+
     user = models.OneToOneField(USER, models.CASCADE, related_name="profile")
     role = models.CharField(_("rôle"), max_length=12, choices=Role, default=Role.VIEWER)
     theme = models.CharField(_("thème"), max_length=6, choices=Theme, default=Theme.SYSTEM)
+    # Empty until the user chooses: the role then decides.
+    display_mode = models.CharField(_("mode d'affichage"), max_length=9, choices=DisplayMode,
+                                    blank=True)
+
+    @property
+    def effective_display_mode(self) -> str:
+        if self.display_mode:
+            return self.display_mode
+        simple = self.role in (self.Role.MANAGER, self.Role.VIEWER)
+        return self.DisplayMode.SIMPLE if simple else self.DisplayMode.TECHNICAL
 
     def __str__(self) -> str:
         return f"{self.user} ({self.get_role_display()})"

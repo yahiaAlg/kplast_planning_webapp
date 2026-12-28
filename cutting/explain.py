@@ -7,10 +7,12 @@ from __future__ import annotations
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Any, Mapping
 
+from cutting.reports import _sheet_label, code_label, coil_figures
+from refdata import workbook
 from django.utils.translation import gettext as _
 
 from engine import psf
-from engine.balance import STAGGERED, STEEL_DENSITY
+from engine.balance import STAGGERED, STEEL_DENSITY, split_shares
 from engine.numbers import PI, SQRT3
 from refdata.models import Strategy
 
@@ -330,6 +332,29 @@ def _records(p: _Plan) -> dict[str, Card]:
     return {"psf": psf_card, "status": status}
 
 
+def _coil(p: _Plan, coil: Mapping[str, Any]) -> dict[str, Card]:
+    one, order = coil["sheet"], coil["order"]
+    width, length, t = num(coil["coil_width"]), num(coil["length"]), num(coil["thickness"])
+    kg = {key: num(one[key], 3) for key in one}
+    steps = [[_("Bobine, par feuille"), "W × L × t × 7 850 × 10⁻⁹",
+              f"{width} × {length} × {t} × 7 850 × 10⁻⁹", f"{kg['coil_kg']} kg"],
+             p.mass_formula(p.areas["sheet"], _("Une feuille")),
+             [_("Chute de marges, par feuille"), _("bobine − feuille"),
+              f"{kg['coil_kg']} − {kg['sheet_kg']}", f"{kg['scrap_kg']} kg"]]
+    if order:
+        sheets = num(coil["sheets"], 0)
+        steps += [[name, f"F × {_('par feuille')}", f"{sheets} × {kg[key]}",
+                   f"{num(order[key], 3)} kg"] for name, key in (
+                       (_("La commande : bobine"), "coil_kg"),
+                       (_("La commande : chute de marges"), "scrap_kg"))]
+    used = order or one
+    note = _("Hors bilan de surface : les marges sont coupées avant la mise en feuilles.")
+    return {key: {"title": title, "steps": steps, "note": note,
+                  "summary": f"{num(used[mass], 3)} kg"}
+            for key, title, mass in (("coil", _("Acier de bobine"), "coil_kg"),
+                                     ("margin_scrap", _("Chute de marges"), "scrap_kg"))}
+
+
 def explain(snapshot: Mapping[str, Any]) -> dict[str, Any]:
     """{"facts": rows of the results panel, "cards": their explanations, "plan": canvas data}."""
     p = _Plan(snapshot)
@@ -345,17 +370,23 @@ def explain(snapshot: Mapping[str, Any]) -> dict[str, Any]:
         return f"{num(p.areas[key], 0)} mm² ({p.pct(p.areas[key])})"
 
     rows: list[tuple[str, str, str, str]] = [
-        ("sheet", "bx-layer", _("Feuille"), refs["sheet"]["internal_id"]),
-        ("product", "bx-box", _("Produit"), refs["product"]["code"]),
+        ("sheet", "bx-layer", _("Feuille"), _sheet_label(refs["sheet"])),
+        ("product", "bx-box", _("Produit"), workbook.product_label(
+            refs["product"]["code"], snapshot["psf_code"], snapshot["designation"])),
         ("execution", "bx-cut", _("Exécution"), psf.EXECUTIONS[psf.EXECUTION_BY_STRATEGY[p.geometry["strategy"]]]),
         ("layout", "bx-grid-vertical", _("Disposition"), str(Strategy(p.geometry["strategy"]).label)),
         ("quantity", "bx-hash", _("Quantité"), f"{quantity} {unit}"),
-        ("psf", "bx-barcode", _("Code PSF"), snapshot["psf_code"] or "—"),
+        ("psf", "bx-barcode", _("Code PSF"), code_label(snapshot)),
         ("pieces", "bx-grid-alt", _("Pièces par feuille"), str(p.count))]
     if p.sheets:
         rows += [("sheets", "bx-copy", _("Feuilles requises"), num(p.sheets, 0)),
                  ("surplus", "bx-plus-circle", _("Excédent"), num(result["surplus"], 0)),
                  ("mass", "bx-dumbbell", _("Masse"), num(result["mass_kg"], 3) + " kg")]
+    coil = coil_figures(snapshot)
+    if coil:
+        cards.update(_coil(p, coil))
+        rows += [(key, icon, cards[key]["title"], cards[key]["summary"]) for key, icon in (
+            ("coil", "bx-cylinder"), ("margin_scrap", "bx-cut"))]
     rows += [("utilization", "bx-pie-chart-alt-2", _("Utilisation"), num(result["utilization_pct"], 2) + " %"),
              ("status", "bx-check-shield", _("Statut des données"),
               _("Validé sur plan") if p.plan["data_status"] != "computed" else _("Calculé"))]
@@ -376,3 +407,89 @@ def explain(snapshot: Mapping[str, Any]) -> dict[str, Any]:
     return {"facts": [{"key": k, "icon": i, "label": label, "value": v} for k, i, label, v in rows],
             "cards": cards, "plan": canvas}
 
+
+def simple_table(snapshot: Mapping[str, Any]) -> list[dict[str, str]]:
+    """The simplified result table (FS §11.5; TC-68): the workbook's words and row order, the
+    soudure values after the flan, then sheets, total mass and utilization. The figures are
+    those of the technical results, read from the snapshot; only the per-can length of a
+    double flan is derived."""
+    p = _Plan(snapshot)
+    sheet, product = p.refs["sheet"], p.refs["product"]
+    material = p.refs.get("raw_material")  # not in plans frozen before this table
+    scroll = sheet["profile"] == "scroll"
+    cans = int(product.get("cans_per_blank") or 1) if p.flans else 1
+    rows: list[dict[str, str]] = []
+
+    def row(key: str, label: str, value: str, unit: str = "", hint: str = "") -> None:
+        rows.append({"key": key, "label": label, "value": value, "unit": unit, "hint": hint})
+
+    if product.get("can_height"):
+        row("can_height", _("Hauteur boîte"), num(product["can_height"]), "mm")
+    row("thickness", _("Épaisseur"), num(p.thickness), "mm")
+    row("width", _("Largeur (feuille)"), num(sheet["height" if scroll else "width"]), "mm")
+
+    mode = sheet.get("margin_mode") or "none"
+    percent, left, right = (D(sheet.get(k) or 0) for k in (
+        "margin_percent", "margin_left", "margin_right"))
+    if mode != "none" and (percent if mode == "percent" else left or right):
+        if material:
+            row("coil_width", _("Largeur (bobine)"), num(material["width"]), "mm")
+        if mode == "percent":
+            row("margins", _("Marges latérales"), num(percent), "%")
+        else:  # "both" stores the same value on each side
+            row("margins", _("Marges latérales"), f"{num(left)} + {num(right)}", "mm")
+
+    row("length", _("Longueur (feuille)"), num(sheet["mean_width" if scroll else "length"]), "mm",
+        _("longueur moyenne, sans les dents") if scroll else "")
+    row("density", _("Densité d’acier (kg/m³)"), num(STEEL_DENSITY, 0))
+    row("area", _("Surface feuille (m²)"), num(p.areas["sheet"] / 1_000_000, 6))
+    row("sheet_mass", _("Poids feuille (kg)"), num(p.kg(p.areas["sheet"]), 3))
+
+    if p.flans:
+        row("flan_length", _("Dimension flan : Longueur"), num(p.dims["Hw"] / cans), "mm")
+        row("flan_width", _("Dimension flan : Largeur"), num(p.dims["BBL"]), "mm")
+        for key, field, label in (
+                ("band", "reserve_band", _("Largeur de soudure (bande réservée)")),
+                ("overlap", "overlap_info", _("Recouvrement de soudure"))):
+            if product.get(field):
+                row(key, label, num(product[field]), "mm")
+    else:
+        row("diameter", _("Coupe circulaire : Diamètre"), num(p.dims["D"]), "mm")
+    row("count", _("Nbre flan ou coupe / feuille"), num(p.count * cans, 0))
+
+    if p.sheets:
+        row("sheets", _("Feuilles requises"), num(p.sheets, 0))
+        row("mass", _("Masse totale"), num(p.result["mass_kg"], 3), "kg")
+    row("utilization", _("Matière utilisée"), num(p.result["utilization_pct"], 2), "%")
+    return rows
+
+
+def simple_figures(snapshot: Mapping[str, Any]) -> list[dict[str, str]]:
+    """The large figures beside the simplified drawing (FS §11.5; TC-76). Net + soudure is the
+    utilization, and waste makes 100 %. Soudure is for body flans only; "overlap" is a part of
+    it, not a fourth share."""
+    p = _Plan(snapshot)
+    product = p.refs["product"]
+    cans = int(product.get("cans_per_blank") or 1) if p.flans else 1
+    overlap = D(str(product.get("overlap_info") or 0)) if p.flans else D(0)
+    total = p.areas["sheet"]
+    shares = split_shares(
+        total, p.areas.get("welding_reserved", D(0)), D(p.result["utilization_pct"]),
+        p.count * overlap * p.dims["Hw"] if overlap else D(0))
+
+    def figure(key: str, label: str, value: str, unit: str = "") -> dict[str, str]:
+        return {"key": key, "label": label, "value": value, "unit": unit}
+
+    def percent(key: str, label: str) -> dict[str, str]:
+        return figure(key, label, f"{shares[key]:.2f}".replace(".", ","), "%")
+
+    rows = [figure("count", _("Pièces par feuille"), num(p.count * cans, 0)),
+            percent("net", _("Matière nette"))]
+    if p.flans:
+        rows.append(percent("soudure", _("Soudure")))
+        if overlap:
+            rows.append(percent("overlap", _("dont recouvrement")))
+    rows += [percent("waste", _("Chute")),
+             figure("waste_mass", _("Chute par feuille"),
+                    num(p.kg(total - p.areas["product"]), 3), "kg")]
+    return rows

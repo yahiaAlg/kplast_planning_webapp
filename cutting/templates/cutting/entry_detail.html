@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% load records %}
+{% block title %}{{ object.designation }} · Découpe{% endblock %}
+{% block content %}<div class="d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="me-auto mb-0">{{ object.article_code|default:"Entrée sans code" }}</h1>
+<a class="btn btn-sm btn-outline-secondary" href="{% url 'cutting:entry_list' %}">Historique</a>
+{% if can_validate %}<a class="btn btn-sm btn-primary" href="{% url 'cutting:entry_validate' object.pk %}">Valider</a>{% endif %}
+{% if can_correct %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'cutting:entry_correct' object.pk %}">Corriger</a>{% endif %}{% record_actions object %}
+{% if can_order %}<form method="post" action="{% url 'cutting:wizard_entry' object.pk %}">{% csrf_token %}<button class="btn btn-sm btn-primary">Commander</button></form>{% endif %}</div>
+{% if in_approved_plan %}<div class="alert alert-info">Utilisée par un plan approuvé : une modification passe par « Corriger ».</div>{% endif %}
+{% include "cutting/_notices.html" with where="entry" %}{% include "_mode_switch.html" %}
+{% include "cutting/_entry_facts.html" %}
+<p>Ordres : {{ order_count }}</p>
+{% if former_codes %}<section class="panel mb-3"><h2 class="h5">Anciens codes</h2><ul class="mb-0">{% for f in former_codes %}<li>{{ f.code }} (catalogue {{ f.catalogue_version }})</li>{% endfor %}</ul></section>{% endif %}
+{% if variants %}<section class="panel mb-3"><h2 class="h5">Variantes de disposition</h2><div class="table-responsive"><table class="table mb-0"><thead><tr><th>Matière</th><th>Stratégie</th><th>Statut</th><th></th></tr></thead><tbody>{% for v in variants %}<tr><td>{{ v.raw_material }}</td><td>{{ v.template.get_strategy_display }}</td><td>{{ v.template.get_status_display }}</td><td>{% if can_validate_variants and v.template.status == "draft" %}<form method="post" action="{% url 'cutting:variant_validate' v.pk %}">{% csrf_token %}<button class="btn btn-sm btn-primary">Valider la variante</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}{% endblock %}

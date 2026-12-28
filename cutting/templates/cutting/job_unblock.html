@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% load records %}
+{% block title %}Débloquer {{ job.number }} · Découpe{% endblock %}
+{% block content %}<h1 class="mb-1">Lancer malgré l’écart de nombre</h1><p class="mb-3">{{ job.number }} · rév. {{ revision.rev }}</p>
+{% if difference %}<section class="panel mb-3"><div class="table-responsive"><table class="table mb-0"><thead><tr><th></th><th>Pièces par feuille</th><th>Feuilles requises</th></tr></thead><tbody><tr><th scope="row">Déclaré</th><td>{{ difference.declared }}</td><td>{{ difference.sheets_declared }}</td></tr><tr><th scope="row">Calculé (conservé par le plan)</th><td>{{ difference.computed }}</td><td>{{ difference.sheets }}</td></tr></tbody></table></div></section>{% endif %}
+<form method="post" class="panel" novalidate>{% csrf_token %}{{ form.non_field_errors }}{{ form.lock_version }}{% for field in form.visible_fields %}{% include "refdata/_field.html" %}{% endfor %}<p class="form-text">Le motif est inscrit au journal et imprimé sur le plan.</p><button class="btn btn-danger">Lancer le plan</button> <a class="btn btn-link" href="{% url 'cutting:job_detail' job.pk %}">Annuler</a></form>{% endblock %}

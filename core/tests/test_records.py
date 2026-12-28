@@ -1,5 +1,6 @@
 """Administrator deletion and approval (core.records)."""
 from datetime import date
+from decimal import Decimal
 
 from django.apps import apps
 from django.contrib.auth.models import User
@@ -15,6 +16,7 @@ from cutting import services
 from cutting.models import CuttingJob, PlanRevision
 from estimation.services import run_estimate
 from refdata.models import CanFormat, CuttingProduct, DimensionCode, Sheet, SourceDocument
+from refdata.services import register_material
 
 
 class RecordTests(TestCase):
@@ -92,6 +94,15 @@ class RecordTests(TestCase):
         self.client.post(self.url(sheet, "approve"))
         sheet.refresh_from_db()
         self.assertEqual(sheet.status, "active")
+
+    def test_approving_a_bundle_article_also_activates_its_sheet(self):
+        material = register_material(
+            self.admin, supply_form="bundle", nature="1", thickness=Decimal("0.21"),
+            width=Decimal(700), sheet_length=Decimal(800), profile="rect")
+        self.assertEqual(material.sheets.get().status, "draft")
+        self.client.post(self.url(material, "approve"))
+        material.refresh_from_db()
+        self.assertEqual((material.status, material.sheets.get().status), ("active", "active"))
 
     def test_admin_edits_a_published_code_and_sees_the_buttons(self):
         code = DimensionCode.objects.first()

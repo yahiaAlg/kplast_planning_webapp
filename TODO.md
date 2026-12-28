@@ -48,6 +48,8 @@
 - [x] G. Clickable result rows with icons, formula cards, hover tooltips, area colouring
 - [x] H. Final checks (SQLite, PostgreSQL, browser, print) and package
 
+- [x] 13. Browser check (see HANDOFF.md)
+
 ## Setup
 PostgreSQL 15+, then:
     pip install -r requirements.txt

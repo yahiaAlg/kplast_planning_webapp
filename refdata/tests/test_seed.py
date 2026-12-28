@@ -11,18 +11,19 @@ from django.test import TestCase, override_settings
 from cutting.planning import build_plan
 from estimation.models import (ConsumptionRate, Machine, MachineProfile, UnitPrice)
 from estimation.services import priced_total, run_estimate
+from refdata import workbook
 from refdata.models import (CanFormat, CuttingProduct, FormatPart, LayoutTemplate, RegisterItem,
                             Sheet, SourceDocument)
 
-# product: pieces per sheet, utilization %, PSF code (empty: blocked, V-13)
+# product: pieces per sheet, utilization %, PSF code (workbook; tinplate END: generated)
 EXPECTED = {
     "FP-52-73": (72, "98.72", "D02110111"), "FP-65-29": (52, "98.62", "D01110211"),
-    "FP-73-101": (36, "98.70", "D04110311"), "FP-73-106": (36, "98.83", "D05110311"),
-    "FP-99-110": (24, "98.78", "D06110411"), "DP-END-52": (210, "86.36", "D10123012"),
+    "FP-73-101": (36, "98.70", "D04110411"), "FP-73-106": (36, "98.73", "D05110311"),
+    "FP-99-110": (24, "98.78", "D06110511"), "DP-END-52": (182, "76.87", "D10123012"),
     "DP-END-65": (156, "86.76", "D11123112"), "DP-END-73": (110, "86.91", "D08123212"),
-    "DP-END-99": (64, "86.61", "D12123312"), "DP-DRD-65": (48, "86.41", "D03122012"),
-    "DP-DRD-83": (42, "86.80", "D07122112"), "DP-EOE-65": (132, "86.88", ""),
-    "DP-EOE-70": (132, "87.03", ""),
+    "DP-END-99": (64, "86.61", "D12123312"), "DP-DRD-65": (48, "86.41", "D06110511"),
+    "DP-DRD-83": (42, "86.80", "D04110411"), "DP-EOE-65": (132, "83.37", "D08112412"),
+    "DP-EOE-70": (132, "83.48", "D09112432"),
 }
 
 
@@ -51,7 +52,7 @@ class SeedTests(TestCase):
     def test_counts_and_images(self):
         counts = [m.objects.count() for m in (Sheet, CuttingProduct, LayoutTemplate, CanFormat,
                                               RegisterItem, SourceDocument)]
-        self.assertEqual(counts, [17, 13, 17, 7, 38, 19])
+        self.assertEqual(counts, [17, 13, 17, 7, 49, 19])
         for document in SourceDocument.objects.all():
             for field in (document.preview, document.file):
                 if field:
@@ -74,7 +75,12 @@ class SeedTests(TestCase):
                 self.assertEqual(built.plan.layout.count, count)
                 self.assertLessEqual(abs(D(built.plan.utilization_pct)
                                          - D(utilization)), D("0.01"))
-                if code:  # the fourth character is the sheet nature
+                line = workbook.line(template.product.code, template.sheet.internal_id)
+                if line:
+                    code = line["code"]
+                    self.assertEqual(built.designation, line["designation"])
+                    self.assertNotRegex(f"{template.product} {template.sheet}", r"(FP|DP|SH)-")
+                else:  # the fourth character is the sheet nature
                     code = code[:3] + template.sheet.nature + code[4:]
                 self.assertEqual(built.psf_code, code)
 

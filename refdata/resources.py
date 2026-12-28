@@ -7,6 +7,7 @@ from import_export.fields import Field
 from tablib import Dataset
 from django.db.models import QuerySet
 from engine import psf
+from refdata import workbook
 from refdata.models import CatalogueVersion, CuttingProduct, LayoutTemplate, RegisterItem, Sheet, SourceDocument
 _T = TypeVar("_T")
 from types import SimpleNamespace
@@ -126,6 +127,12 @@ class ArticleCodeResource(resources.Resource):
         return convert(known[value])
 
     def before_import_row(self, row: Any, **kwargs: Any) -> None:
+        rows = workbook.listed(row["code"].upper(), row.get("sheet") or "", row.get("product") or "")
+        if rows:  # workbook codes are accepted as written
+            names = {r["designation"] for r in rows}
+            self.accepted.append({"line": row["line"], "code": rows[0]["code"],
+                                  "designation": " / ".join(sorted(names))})
+            return
         errors: list[ValidationError] = []
         sheet = self._target(row, "sheet", self.sheets, sheet_code, errors)
         product = self._target(row, "product", self.products, product_code, errors)

@@ -1,0 +1,1 @@
+<div class="block"><h2>Avertissements</h2><p>{% for x in revision.snapshot.plan.warnings %}{% include "cutting/_warning_text.html" %}<br>{% empty %}Aucun.{% endfor %}</p>{% if unblock %}<p><strong>Lancement débloqué par l’Administrateur.</strong> Motif : {{ unblock.reason }} ({{ unblock.user }}, {{ unblock.at|date:"d/m/Y" }})</p>{% endif %}</div>

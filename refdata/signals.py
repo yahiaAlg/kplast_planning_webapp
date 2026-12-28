@@ -3,15 +3,15 @@ from __future__ import annotations
 from typing import Any
 from django.db.models import Model
 from django.core.exceptions import ValidationError
-from django.db.models.signals import m2m_changed, pre_delete, pre_save
+from django.db.models.signals import m2m_changed, post_save, pre_delete, pre_save
 from django.utils.translation import gettext_lazy as _
 
 from core.audit import log_action
 from core.permissions import admin_acting
 from core.signals import register_audit, register_versioning
 from refdata.models import (CanFormat, CatalogueVersion, Compatibility, CutReference, CuttingProduct,
-                            DimensionCode, FormatPart, LayoutTemplate, RegisterItem, Sheet,
-                            SourceDocument)
+                            DimensionCode, FormatPart, FormerCode, LayoutTemplate, LayoutVariant,
+                            PsfEntry, RawMaterial, RegisterItem, Sheet, SourceDocument)
 
 PUBLISHED = _("Version publiée : lecture seule.")
 
@@ -43,6 +43,21 @@ def record_links(sender: type[Any], instance: Any, action: str, model: type[Mode
                before=None if added else data, after=data if added else None)
 
 
+def refresh_fingerprints(sender: type[Any], instance: Any, raw: bool = False,
+                         **kwargs: Any) -> None:
+    """An entry's identity follows its sheet and product (a derived value, not audited)."""
+    if raw:
+        return
+    for entry in instance.psf_entries.all():
+        value = entry.dimension_set().fingerprint()
+        if value != entry.fingerprint:
+            PsfEntry.objects.filter(pk=entry.pk).update(fingerprint=value)
+
+
+for record in (Sheet, CuttingProduct):
+    post_save.connect(refresh_fingerprints, sender=record,
+                      dispatch_uid=f"fingerprints_{record.__name__}")
+
 for signal in (pre_save, pre_delete):
     signal.connect(guard_version, sender=CatalogueVersion, dispatch_uid="guard_version")
     for entry in (DimensionCode, CutReference):
@@ -52,7 +67,8 @@ for through in (RegisterItem.sheets.through, RegisterItem.products.through):
     m2m_changed.connect(record_links, sender=through, dispatch_uid=f"links_{through.__name__}")
 
 register_audit(CatalogueVersion, DimensionCode, CutReference, SourceDocument, Sheet,
-               CuttingProduct, LayoutTemplate, CanFormat, FormatPart, RegisterItem, Compatibility)
-for reference in (SourceDocument, Sheet, CuttingProduct, CanFormat):
+               CuttingProduct, LayoutTemplate, CanFormat, FormatPart, RegisterItem, Compatibility,
+               RawMaterial, PsfEntry, FormerCode, LayoutVariant)
+for reference in (SourceDocument, Sheet, CuttingProduct, CanFormat, RawMaterial, PsfEntry):
     register_versioning(reference)
 register_versioning(LayoutTemplate, "product_id", "sheet_id", "strategy")

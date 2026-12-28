@@ -15,8 +15,8 @@
 <form method="post" id="compat-form">{% csrf_token %}
 <section class="panel"><div class="compat-scroll" tabindex="0" role="region" aria-label="Matrice de compatibilité">
 <table class="table compat">
-  <thead><tr><th scope="col">Produit \ Feuille</th>{% for s in sheets %}<th scope="col">{{ s.internal_id }}</th>{% endfor %}</tr></thead>
-  <tbody>{% for row in rows %}<tr><th scope="row">{{ row.product.code }}</th>
+  <thead><tr><th scope="col">Produit \ Feuille</th>{% for s in sheets %}<th scope="col">{{ s }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for row in rows %}<tr><th scope="row">{{ row.product }}</th>
     {% for c in row.cells %}<td class="compat-{{ c.state }}">
       {% if c.state == "template" %}<i class="bx bx-check-circle" role="img" aria-label="Gabarit actif" title="Gabarit actif"></i>{% elif c.state == "declared" %}<i class="bx bx-check" role="img" aria-label="Autorisé sans gabarit" title="Autorisé sans gabarit"></i>{% elif c.state == "blocked" %}<i class="bx bx-block" role="img" aria-label="Bloqué" title="Bloqué"></i>{% elif c.state == "impossible" %}<i class="bx bx-x" role="img" aria-label="Impossible" title="Impossible"></i>{% else %}<i class="bx bx-minus" role="img" aria-label="Non défini" title="Non défini"></i>{% endif %}
       {% if can_edit and c.state != "impossible" %}<select name="c-{{ row.product.pk }}-{{ c.sheet.pk }}" class="form-select form-select-sm" aria-label="{{ row.product.code }} sur {{ c.sheet.internal_id }}">

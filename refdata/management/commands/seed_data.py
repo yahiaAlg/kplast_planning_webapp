@@ -19,12 +19,12 @@ from django.db import transaction
 
 from core.audit import log_action
 from estimation.models import ConsumptionRate, Machine, UnitPrice
-from refdata.models import (CanFormat, CatalogueVersion, CuttingProduct, RegisterItem, Sheet,
-                            SourceDocument)
+from refdata.models import (CanFormat, CatalogueVersion, CuttingProduct, PsfEntry, RawMaterial,
+                            RegisterItem, Sheet, SourceDocument)
 
 FIXTURES = ("seed_v1_refdata", "seed_v1_estimation")
-SEEDED = (CatalogueVersion, SourceDocument, Sheet, CuttingProduct, CanFormat, RegisterItem,
-          ConsumptionRate, UnitPrice, Machine)
+SEEDED = (CatalogueVersion, SourceDocument, RawMaterial, Sheet, CuttingProduct, CanFormat, PsfEntry,
+          RegisterItem, ConsumptionRate, UnitPrice, Machine)
 
 
 class Command(BaseCommand):

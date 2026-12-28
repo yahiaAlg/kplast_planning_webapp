@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Quantité · Découpe{% endblock %}
+{% block content %}{% include "cutting/_steps.html" %}<h1 class="mb-1">Quantité et calcul</h1>
+<p class="mb-3">{% if entry %}{{ entry.article_code|default:"Sans code" }} · {{ entry.designation }}{% else %}Nouvelle entrée{% endif %}</p>
+<form method="post" action="{% url 'cutting:wizard_quantity' %}" class="panel mb-3" novalidate>{% csrf_token %}{{ form.non_field_errors }}<div class="row">{% for field in form %}<div class="col-sm-4">{% include "refdata/_field.html" %}</div>{% endfor %}</div>
+<p class="form-text">Un taux de rebut laissé vide prend la valeur par défaut du produit, 0 % sinon.</p>
+<div class="d-flex flex-wrap gap-2"><button class="btn {% if plan %}btn-outline-secondary{% else %}btn-primary{% endif %}">Confirmer et calculer</button><a class="btn btn-outline-secondary" href="{% url 'cutting:wizard_dimensions' %}">Corriger la saisie</a></div></form>
+{% if plan %}{% include "_mode_switch.html" %}{% include "cutting/_warnings.html" %}
+{% if simple %}{% include "cutting/_simple.html" %}<p>Rien n’est enregistré avant la confirmation de l’ordre.</p>{% else %}<div class="row g-3 mb-3 align-items-start"><div class="col-xl-4"><section class="panel"><h2>Résultats</h2><p class="mb-2">Exécution : {{ execution }}</p>{% include "cutting/_facts.html" %}</section></div>
+<div class="col-xl-8 plan-column"><section class="panel"><h2>Plan de coupe</h2>{% include "cutting/_drawing.html" %}<p class="mt-2 mb-0">Sans échelle. Rien n’est enregistré avant la confirmation de l’ordre.</p></section></div></div>{% endif %}
+{% if proposal %}{% include "cutting/_proposal.html" %}{% endif %}
+<a class="btn btn-primary" href="{% url 'cutting:wizard_confirm' %}">Continuer vers la confirmation <i class="bx bx-right-arrow-alt" aria-hidden="true"></i></a>
+{% if not simple %}{% include "cutting/_plan_data.html" %}{% endif %}{% endif %}{% endblock %}
+{% block scripts %}{% load static %}{% if simple %}<script src="{% static 'js/simple.js' %}"></script>{% elif plan %}<script src="{% static 'js/viewport.js' %}"></script><script src="{% static 'js/explain.js' %}"></script>{% endif %}{% endblock %}

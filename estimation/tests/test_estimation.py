@@ -9,7 +9,7 @@ from core.errors import ServiceError
 from estimation.models import ConsumptionRate, Machine, MachineProfile, UnitPrice
 from estimation.services import priced_total, run_estimate
 from refdata.models import (CanFormat, CutReference, CatalogueVersion, CuttingProduct,
-                            FormatPart, LayoutTemplate, Sheet, SourceDocument)
+                            FormatPart, LayoutTemplate, RawMaterial, Sheet, SourceDocument)
 
 SINCE = date(2026, 10, 15)
 ACTIVE = {"status": "active"}
@@ -129,6 +129,21 @@ class EstimationTests(TestCase):
         self.assertIsNone(lines["", "strapping"].cost)
         self.assertLessEqual(abs(priced_total(estimate) - 123_319_674), 2)
         self.assertTrue(estimate.is_partial)
+
+    def test_coil_margin_scrap_is_bought_with_the_sheets(self):  # TC-85, FS §17
+        def body_line():
+            return self.estimate().lines.get(part="body", material="tinplate")
+
+        plain = body_line()
+        self.assertIsNone(plain.margin_scrap)
+        coil = RawMaterial.objects.create(supply_form="coil", nature="1", thickness=D("0.16"),
+                                          width=D(962), **ACTIVE)
+        Sheet.objects.filter(internal_id="SH-B101").update(
+            raw_material=coil, margin_mode="both", margin_left=5, margin_right=5)
+        line = body_line()
+        self.assertEqual(line.margin_scrap, D("2.616876"))  # 225,000 × 0.011631 kg
+        self.assertEqual(line.quantity, plain.quantity + line.margin_scrap)
+        self.assertGreater(line.cost, plain.cost)
 
     def test_tc51_hours(self):
         estimate = self.estimate()

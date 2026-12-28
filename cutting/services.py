@@ -14,14 +14,23 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from core.audit import log_action
 from core.context import acting_as
 from core.errors import ServiceError
 from core.permissions import R, is_admin, require, role_of
-from cutting.models import Approval, CuttingJob, ExecutionRecord, PlanRevision
-from cutting.planning import build_plan, build_snapshot, digest
+from cutting.models import (Approval, CountUnblock, CuttingJob, DismissedNotice, ExecutionRecord,
+                            OrderEntry, PlanRevision)
+from cutting.planning import (build_plan, build_snapshot, count_mismatch, digest, entry_of,
+                              former_code_on, last_move, same_entry)
 from engine import ENGINE_VERSION
+from engine.balance import quantities
+from refdata.models import PsfEntry
+from refdata.specs import sheet_spec
 
 S = CuttingJob.Status
+# What a former code offers, by job state (FS §5.9); other states are information only.
+UPDATABLE = (S.DRAFT, S.CALCULATED)
+TRANSFORMABLE = (S.SUBMITTED, S.APPROVED, S.RELEASED)
 INPUTS = ("product", "sheet", "strategy", "quantity", "reject_allowance")
 
 
@@ -96,6 +105,9 @@ def update_inputs(user: User, job: CuttingJob, lock_version: int, **changes: Any
     revision.template = revision.snapshot = revision.submitted_by = revision.submitted_at = None
     revision.snapshot_sha256 = revision.psf_code = revision.engine_version = ""
     revision.save()
+    link = OrderEntry.objects.filter(revision=revision).select_related("entry").first()
+    if link and not same_entry(link.entry, revision.product, revision.sheet):
+        link.delete()
     return _move(job, S.DRAFT)
 
 
@@ -103,11 +115,17 @@ def update_inputs(user: User, job: CuttingJob, lock_version: int, **changes: Any
 def revise(user: User, job: CuttingJob, lock_version: int, **changes: Any) -> CuttingJob:
     """An approved plan is never edited: recalculation starts revision n+1."""
     require(user, "create_jobs")
-    job = _lock(job, lock_version, S.APPROVED, S.RELEASED, S.EXECUTED)
+    return _new_revision(_lock(job, lock_version, S.APPROVED, S.RELEASED, S.EXECUTED), changes)
+
+
+def _new_revision(job: CuttingJob, changes: Mapping[str, Any]) -> CuttingJob:
     current = job.current_revision
     values = {name: changes.get(name, getattr(current, name)) for name in INPUTS}
     _check_quantity(values)
-    PlanRevision.objects.create(job=job, rev=current.rev + 1, **values)
+    revision = PlanRevision.objects.create(job=job, rev=current.rev + 1, **values)
+    link = OrderEntry.objects.filter(revision=current).select_related("entry").first()
+    if link and same_entry(link.entry, revision.product, revision.sheet):
+        OrderEntry.objects.create(revision=revision, entry=link.entry)
     return _move(job, S.DRAFT)
 
 
@@ -131,7 +149,7 @@ def decide_trial(user: User, job: CuttingJob, lock_version: int, *, approve: boo
     require(user, "approve_trial")
     job = _lock(job, lock_version, S.CALCULATED)
     revision = job.current_revision
-    if revision.snapshot["plan"]["data_status"] != "computed":
+    if revision.frozen["plan"]["data_status"] != "computed":
         raise ServiceError("E-STATE", _("Seul un calepinage calculé demande un essai."))
     reason = reason if approve else _reason(reason)
     _decide(user, revision, Approval.Kind.TRIAL,
@@ -145,7 +163,7 @@ def submit(user: User, job: CuttingJob, lock_version: int) -> CuttingJob:
     job = _lock(job, lock_version, S.CALCULATED)
     revision = job.current_revision
     _check_snapshot(revision)
-    if revision.snapshot["plan"]["data_status"] == "computed":
+    if revision.frozen["plan"]["data_status"] == "computed":
         latest = revision.approvals.filter(
             kind=Approval.Kind.TRIAL,
             snapshot_sha256=revision.snapshot_sha256).order_by("-at").first()
@@ -165,7 +183,7 @@ def approve(user: User, job: CuttingJob, lock_version: int, reason: str = "") ->
     revision = job.current_revision
     if job.status == S.CALCULATED:
         _check_snapshot(revision)
-        if revision.snapshot["plan"]["data_status"] == "computed":
+        if revision.frozen["plan"]["data_status"] == "computed":
             _decide(user, revision, Approval.Kind.TRIAL, Approval.Decision.APPROVED,
                     reason or str(_("Approbation directe de l'administrateur")))
         revision.submitted_by, revision.submitted_at = user, timezone.now()
@@ -188,17 +206,78 @@ def reject(user: User, job: CuttingJob, lock_version: int, reason: str) -> Cutti
     return _move(job, S.DRAFT)
 
 
-@_action
-def release(user: User, job: CuttingJob, lock_version: int) -> CuttingJob:
-    require(user, "approve_jobs")
-    job = _lock(job, lock_version, S.APPROVED)
+def _check_releasable(revision: PlanRevision) -> None:
+    """Records as they are now, not as frozen at calculation (FS §10.3). A sheet without an
+    article has no material to check."""
+    link = OrderEntry.objects.filter(revision=revision).select_related("entry").first()
+    ordered = link.entry if link else None
+    used = (revision.product, revision.sheet, revision.template,
+            entry_of(revision.product, revision.sheet), ordered, revision.sheet.raw_material)
+    if any(record and record.status == record.Status.DRAFT for record in used):
+        raise ServiceError("E-DRAFT", _(
+            "Entrée, référence ou matière à valider : lancement impossible."))
+    for record in (ordered, revision.sheet.raw_material):
+        if record and record.status == record.Status.ARCHIVED:
+            raise ServiceError("E-REF", _("Référence non active : %(ref)s") % {"ref": record})
+    differs = count_difference(revision)
+    if differs and not CountUnblock.objects.filter(revision=revision).exists():
+        raise ServiceError("E-DECLARED", _(
+            "Nombre déclaré %(declared)s, calculé %(computed)s : lancement impossible.") % differs)
+
+
+def count_difference(revision: PlanRevision) -> dict[str, int] | None:
+    """Both counts and the sheets each would need, for the notice and the unblock
+    confirmation (FS §6.5). None while there is no mismatch. The plan keeps the calculated
+    count."""
+    frozen: Any = revision.snapshot
+    if not frozen:
+        return None
+    result, inputs = frozen["plan"]["result"], frozen["inputs"]
+    u = frozen["references"]["product"]["cans_per_blank"]
+    differs = count_mismatch(revision.sheet, revision.product, result["pieces_per_sheet"], u)
+    if not differs:
+        return None
+    declared, computed = differs
+    cans = inputs["quantity"] * (1 if inputs["unit"] == "cans" else u)
+    at_declared = quantities(sheet_spec(revision.sheet), declared, cans,
+                             Decimal(inputs["reject_allowance"]))["sheets"]
+    return {"declared": declared, "computed": computed, "sheets": result["sheets"],
+            "sheets_declared": at_declared}
+
+
+def _release(job: CuttingJob) -> CuttingJob:
     revision = job.current_revision
     _check_snapshot(revision)
     if not revision.psf_code:
         raise ServiceError("E-NOCODE", _("Code PSF absent : lancement impossible."))
+    _check_releasable(revision)
     revision.released_at = timezone.now()
     revision.save()  # immutable from here on
     return _move(job, S.RELEASED)
+
+
+@_action
+def release(user: User, job: CuttingJob, lock_version: int) -> CuttingJob:
+    require(user, "approve_jobs")
+    return _release(_lock(job, lock_version, S.APPROVED))
+
+
+@_action
+def release_unblocked(user: User, job: CuttingJob, lock_version: int, reason: str) -> CuttingJob:
+    """The Administrator releases despite a declared-count mismatch (BR-26). It lifts that
+    check only, for this revision; a refused release leaves no unblock behind."""
+    require(user, "unblock_count")
+    job = _lock(job, lock_version, S.APPROVED)
+    revision = job.current_revision
+    reason = _reason(reason)
+    differs = count_difference(revision)
+    if not differs:
+        raise ServiceError("E-STATE", _("Aucun écart de nombre à débloquer."))
+    CountUnblock.objects.get_or_create(revision=revision,
+                                       defaults={"user": user, "reason": reason})
+    # The article's declared count may be corrected later: keep the figures decided on.
+    log_action("unblock", revision, after={**differs, "reason": reason})
+    return _release(job)
 
 
 @_action
@@ -222,3 +301,49 @@ def cancel(user: User, job: CuttingJob, lock_version: int, reason: str) -> Cutti
         raise ServiceError("E-STATE", _("Une révision de ce travail est déjà lancée."))
     job.cancel_reason = _reason(reason)
     return _move(job, S.CANCELLED)
+
+
+# --- Former codes (FS §5.9) ------------------------------------------------------------------
+def _require_former(revision: PlanRevision) -> tuple[PsfEntry, Any]:
+    found = former_code_on(revision)
+    if found is None:
+        raise ServiceError("E-STATE", _("Aucun code modifié à traiter."))
+    return found
+
+
+@_action
+def update_code(user: User, job: CuttingJob, lock_version: int) -> CuttingJob:
+    """Draft or calculated order: recalculated, so the new code replaces the old one."""
+    require(user, "create_jobs")
+    job = _lock(job, lock_version, *UPDATABLE)
+    _require_former(job.current_revision)
+    return calculate_job(user, job, job.lock_version)
+
+
+@_action
+def transform_code(user: User, job: CuttingJob, lock_version: int) -> CuttingJob:
+    """Submitted, approved or released order: a new revision calculated with the new code,
+    for the normal approval. A released revision is not touched."""
+    require(user, "create_jobs")
+    job = _lock(job, lock_version, *TRANSFORMABLE)
+    _require_former(job.current_revision)
+    job = _new_revision(job, {})
+    return calculate_job(user, job, job.lock_version)
+
+
+@_action
+def keep_code(user: User, record: PlanRevision | PsfEntry) -> DismissedNotice:
+    """"Garder l'ancien code": hide the notice on an order or an entry. A later shift of the
+    entry shows it again."""
+    require(user, "create_jobs")
+    if isinstance(record, PlanRevision):
+        job = record.job
+        if record.pk != job.current_revision.pk or job.status not in UPDATABLE + TRANSFORMABLE:
+            raise ServiceError("E-STATE", _("Action impossible dans l'état actuel."))
+        revision, move = record, _require_former(record)[1]
+    else:
+        revision, move = None, last_move(record)
+        if move is None:
+            raise ServiceError("E-STATE", _("Aucun code modifié à traiter."))
+    return DismissedNotice.objects.get_or_create(
+        former_code=move, revision=revision, defaults={"user": user})[0]

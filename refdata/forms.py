@@ -22,8 +22,9 @@ from engine import psf
 from engine.registry import STRATEGIES
 from refdata import compatibility
 from refdata.models import (CanFormat, CatalogueVersion, Compatibility, CutReference, CuttingProduct,
-                            DimensionCode, FormatPart, LayoutTemplate, Nature, RegisterItem,
-                            Sheet, SourceDocument, Strategy)
+                            DimensionCode, FormatPart, LayoutTemplate, Nature, RawMaterial,
+                            RegisterItem, Sheet, SourceDocument, Strategy)
+from refdata.services import MATERIAL_FIELDS, duplicates
 from refdata.specs import product_spec, sheet_spec
 
 BLANK = [("", "---------")]
@@ -445,3 +446,89 @@ class PsfParseForm(_PsfTargetForm):
         return self.cleaned_data["code"].strip().upper()
 
     field_order = ["code", "sheet", "product"]
+
+
+# --- Raw material articles (FS §6.3) ------------------------------------------
+
+def _filter_length(label: Any) -> forms.DecimalField:
+    return forms.DecimalField(label=label, required=False, min_value=0, max_digits=9,
+                              decimal_places=3)
+
+
+class MaterialFilterForm(BootstrapMixin, forms.Form):
+    """Narrows an article list; also step 1 of the guided order (FS §10.1)."""
+    supply_form = forms.ChoiceField(label=_("Forme"), required=False,
+                                    choices=[("", "—"), *RawMaterial.SupplyForm.choices])
+    nature = forms.ChoiceField(label=_("Type d'acier"), required=False,
+                               choices=[("", "—"), *Nature.choices])
+    thickness = _filter_length(_("Épaisseur"))
+    width = _filter_length(_("Largeur"))
+
+    def apply(self, queryset: QuerySet[RawMaterial]) -> QuerySet[RawMaterial]:
+        self.is_valid()  # an invalid value filters nothing
+        values = getattr(self, "cleaned_data", {})
+        return queryset.filter(**{k: v for k, v in values.items()
+                                  if k != "q" and v not in (None, "")})
+
+
+class MaterialListFilterForm(MaterialFilterForm):
+    q = forms.CharField(label=_("Recherche"), required=False)
+    status = forms.ChoiceField(label=_("Statut"), required=False,
+                               choices=[("", "—"), *RawMaterial.Status.choices])
+
+    def apply(self, queryset: QuerySet[RawMaterial]) -> QuerySet[RawMaterial]:
+        queryset = super().apply(queryset)
+        if q := getattr(self, "cleaned_data", {}).get("q"):
+            queryset = queryset.filter(Q(designation__icontains=q) | Q(article_code__icontains=q)
+                                       | Q(description__icontains=q))
+        return queryset
+
+
+class RawMaterialForm(BaseForm):
+    """Fields follow the supply form: a coil drops the bundle fields. The designation is
+    generated. An article with sheets keeps its steel and size. `duplicate` is the existing
+    article to show before `confirm_duplicate` is accepted."""
+    FIXED = ("supply_form", "nature", "thickness", "width", "sheet_length", "profile",
+             "scroll_depth")
+    IDENTITY = {"supply_form", "nature", "grade", "thickness", "width", "sheet_length"}
+
+    confirm_duplicate = forms.BooleanField(label=_("Créer malgré un article identique"),
+                                           required=False)
+
+    class Meta:
+        model = RawMaterial
+        fields = ["supply_form", "article_code", "description", "nature", "grade", "thickness",
+                  "width", "sheet_length", "profile", "scroll_depth", "sheets_per_bundle",
+                  "declared_count", "declared_product", "hs_code"]
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        assert set(RawMaterialForm.Meta.fields) == MATERIAL_FIELDS
+        self.duplicate: RawMaterial | None = None
+        self.offer("declared_product", NOT_ARCHIVED)
+        if self.instance.pk and self.instance.sheets.exists():
+            for name in self.FIXED:
+                if name in self.fields:  # read-only admin page
+                    self.fields[name].disabled = True
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean()
+        if data.get("supply_form") == RawMaterial.SupplyForm.COIL:
+            for name in RawMaterial.BUNDLE_FIELDS:
+                data[name] = "" if name == "profile" else None
+        elif data.get("profile") == Sheet.Profile.RECT:
+            data["scroll_depth"] = None
+        code = (data.get("article_code") or "").strip()
+        if code and RawMaterial.objects.filter(article_code=code).exclude(
+                pk=self.instance.pk).exists():
+            self.add_error("article_code", _("Ce code article existe déjà."))
+        return data
+
+    def _post_clean(self) -> None:  # the instance holds the typed values only after this
+        super()._post_clean()  # type: ignore[misc]
+        if self.errors or (self.instance.pk and not self.IDENTITY & set(self.changed_data)):
+            return
+        self.duplicate = duplicates(self.instance).first()
+        if self.duplicate and not self.cleaned_data.get("confirm_duplicate"):
+            self.add_error(None, _("Un article identique existe déjà : %s. "
+                                   "Confirmez pour en créer un autre.") % self.duplicate)

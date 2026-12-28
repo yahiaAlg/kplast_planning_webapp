@@ -13,6 +13,7 @@ class CuttingConfig(AppConfig):
         from core.phases import PHASES, Phase
 
         PHASES.register(Phase(code="D", number=1, name=_("Découpe"), app="cutting", menu=(
-            (_("Travaux"), "cutting:job_list"), (_("Nouveau travail"), "cutting:job_create"),
-            (_("Plans enregistrés"), "cutting:plan_list"))))
+            (_("Nouvel ordre"), "cutting:wizard_material"), (_("Ordres"), "cutting:job_list"),
+            (_("Matières premières"), "refdata:material_list"),
+            (_("Entrées enregistrées"), "cutting:entry_list"))))
         from . import signals  # noqa: F401

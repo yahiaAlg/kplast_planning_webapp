@@ -3,9 +3,12 @@
 audit journal; deletions go through the application's confirmation page (core.records)."""
 from __future__ import annotations
 
+from typing import Any
+
+from django.contrib import admin, messages
+from django.contrib.admin.utils import unquote
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect
-from django.contrib import admin
 
 from core.permissions import can, is_admin
 
@@ -54,6 +57,44 @@ class RoleAdmin(RoleAccess, admin.ModelAdmin):
             names.insert(0, "version")
         present = {f.name for f in self.model._meta.fields}
         return (*super().get_readonly_fields(request, obj), *(n for n in names if n in present))
+
+
+class AppWrittenAdmin(RoleAdmin):
+    """Written by the application. The Admin may also edit or delete (client request), and is
+    told what depends on the record: on opening it, and again after a change."""
+    can_add = False
+
+    def effects(self, obj: Any) -> list[str]:
+        return []
+
+    def state(self, request: HttpRequest) -> Any:
+        """What users see now, to compare before and after a change."""
+        return None
+
+    def differences(self, before: Any, after: Any) -> list[str]:
+        return []
+
+    def write(self, request: HttpRequest, obj: Any, form: Any) -> None:
+        obj.save()
+
+    def _tell(self, request: HttpRequest, texts: list[str]) -> None:
+        for text in texts:
+            self.message_user(request, text, messages.WARNING)
+
+    def change_view(self, request: HttpRequest, object_id: str, form_url: str = "",
+                    extra_context: dict[str, Any] | None = None) -> HttpResponse:
+        if request.method == "GET":
+            obj = self.get_object(request, unquote(object_id))
+            if obj is not None and self.has_change_permission(request, obj):
+                self._tell(request, self.effects(obj))
+        return super().change_view(request, object_id, form_url, extra_context)
+
+    def save_model(self, request: HttpRequest, obj: Any, form: Any, change: bool) -> None:
+        if not form.has_changed():
+            return
+        before = self.state(request)
+        self.write(request, obj, form)
+        self._tell(request, [*self.differences(before, self.state(request)), *self.effects(obj)])
 
 
 class RoleInline(RoleAccess, admin.TabularInline):

@@ -1,0 +1,1 @@
+{% if plan.warnings %}<div class="alert alert-warning py-2">{% for x in plan.warnings %}<div><i class="bx bx-error" aria-hidden="true"></i> {% include "cutting/_warning_text.html" %}</div>{% endfor %}</div>{% endif %}

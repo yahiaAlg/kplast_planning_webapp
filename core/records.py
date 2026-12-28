@@ -29,6 +29,13 @@ RECORDS = {
     "refdata.canformat": (_("Format"), "refdata:format_list"),
     "refdata.formatpart": (_("Pièce de format"), "refdata:format_list"),
     "refdata.registeritem": (_("Point à valider"), "refdata:register_list"),
+    "refdata.rawmaterial": (_("Matière première"), "refdata:material_list"),
+    "refdata.psfentry": (_("Entrée PSF"), "cutting:entry_list"),
+    "refdata.formercode": (_("Ancien code"), "cutting:entry_list"),
+    "refdata.layoutvariant": (_("Variante de disposition"), "cutting:entry_list"),
+    "cutting.orderentry": (_("Entrée d'un ordre"), "cutting:job_list"),
+    "cutting.countunblock": (_("Déblocage"), "cutting:job_list"),
+    "cutting.dismissednotice": (_("Notice masquée"), "cutting:job_list"),
     "cutting.cuttingjob": (_("Travail"), "cutting:job_list"),
     "cutting.planrevision": (_("Révision de plan"), "cutting:job_list"),
     "cutting.approval": (_("Décision"), "cutting:job_list"),
@@ -45,6 +52,8 @@ DETACH = {
     ("refdata.layouttemplate", "drawing"), ("refdata.sheet", "source_document"),
     ("refdata.cuttingproduct", "source_document"), ("refdata.sheet", "dimension_code"),
     ("cutting.planrevision", "template"), ("estimation.estimateline", "rate"),
+    ("refdata.sheet", "raw_material"), ("refdata.rawmaterial", "declared_product"),
+    ("refdata.psfentry", "template"),
     ("estimation.estimateline", "unit_price"),
 }
 OWNERS = {"estimation.estimateline": "estimate"}  # a result with a missing line is wrong
@@ -154,6 +163,11 @@ def delete(root: models.Model) -> Deletion:
                 setattr(obj, name, None)
             if key[0] == "refdata.layouttemplate":
                 obj.validation = "computed"  # no drawing, no drawing proof
+            if "raw_material" in names:  # only a coil's sheet has side margins
+                obj.margin_mode, obj.margin_percent = "none", None
+                obj.margin_left = obj.margin_right = 0
+            if "declared_product" in names:
+                obj.declared_count = None
             if key[0] == "cutting.planrevision":
                 obj.save(update_fields=list(names))
             else:
@@ -178,12 +192,14 @@ def delete(root: models.Model) -> Deletion:
 
 def approval_label(obj: Any) -> Any:
     """What "approve" means for this record now; None if there is nothing to approve."""
+    if label(obj) == "refdata.psfentry":
+        return None  # validated only with a new catalogue version (BR-20, step 4c)
     if isinstance(obj, ReferenceModel):
         return _("Approuver") if obj.status != ReferenceModel.Status.ACTIVE else None
     if label(obj) == "refdata.registeritem":
         return _("Résoudre") if obj.status != "resolved" else None
     if label(obj) == "refdata.catalogueversion":
-        return None if obj.published_at else _("Publier")
+        return None if obj.published_at or obj.number == 0 else _("Publier")
     return None
 
 
@@ -204,3 +220,15 @@ def approve(obj: Any) -> None:
     else:
         obj.published_at = timezone.now()
     obj.save()
+    if label(obj) == "refdata.rawmaterial":
+        _activate_bundle_sheets(obj)
+
+
+def _activate_bundle_sheets(material: Any) -> None:
+    """As "Valider" does: a bundle's draft sheet becomes active with its article."""
+    if material.supply_form != "bundle":
+        return
+    for sheet in material.sheets.filter(status=ReferenceModel.Status.DRAFT):
+        sheet.status = ReferenceModel.Status.ACTIVE
+        sheet.full_clean()
+        sheet.save()

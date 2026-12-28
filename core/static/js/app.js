@@ -1,14 +1,20 @@
 (function () {
   "use strict";
   document.querySelectorAll(".sidebar a").forEach(function (a) {
-    if (a.getAttribute("href") === location.pathname) a.setAttribute("aria-current", "page");
+    if (a.getAttribute("href") !== location.pathname) return;
+    a.setAttribute("aria-current", "page");
+    if (a.closest("details")) a.closest("details").open = true;
   });
   var rail = document.getElementById("rail"), root = document.documentElement;
+  // the narrow icon rail has no headings to click, so every group stays open there
+  function openGroups() { if ("rail" in root.dataset) document.querySelectorAll(".sidebar details").forEach(function (d) { d.open = true; }); }
+  openGroups();
   if (rail) {
     rail.setAttribute("aria-pressed", String("rail" in root.dataset));
     rail.addEventListener("click", function () {
       var on = root.toggleAttribute("data-rail");
       rail.setAttribute("aria-pressed", String(on));
+      openGroups();
       try { localStorage.setItem("rail", on ? "1" : "0"); } catch (e) {}
     });
   }

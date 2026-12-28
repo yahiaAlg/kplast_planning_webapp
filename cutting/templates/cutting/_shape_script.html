@@ -1,0 +1,8 @@
+<script>
+(function(){var f=document.getElementById("dimensions"),body=["can_height","flan_height","flan_length","cans_per_blank","reserve_band","overlap"];
+function show(n,on){var e=f.querySelector('[data-name="'+n+'"]');if(e)e.hidden=!on}
+function sync(){var p=f.elements.part.value,m=f.elements.margin_mode?f.elements.margin_mode.value:"";
+body.forEach(function(n){show(n,p==="body")});show("blank_diameter",p!=="body");
+show("margin_percent",m==="percent");show("margin_left",m==="manual");show("margin_right",m==="manual")}
+f.addEventListener("change",sync);sync()})();
+</script>

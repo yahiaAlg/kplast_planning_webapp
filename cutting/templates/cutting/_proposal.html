@@ -1,0 +1,3 @@
+<section class="panel mb-3"><h2 class="h5">Nouvelle codification proposée</h2><p class="mb-2"><strong>{{ proposal.code|default:"Sans code" }}</strong> · {{ proposal.designation }}</p>
+{% if proposal.segments %}<div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Segment</th><th>Valeur</th><th>Signification</th></tr></thead><tbody>{% for s in proposal.segments %}<tr><td>{{ s.name }}</td><td>{{ s.value }}</td><td>{{ s.meaning }}{% if s.proposed %} <span class="badge border text-body">proposé</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="mb-0">Aucun code de dimension libre : le plan ne pourra pas être lancé.</p>{% endif %}</section>

@@ -7,6 +7,7 @@ urlpatterns = [
     path("accounts/login/", views.login_view, name="login"),
     path("accounts/logout/", views.logout_view, name="logout"),
     path("theme/", views.set_theme, name="set_theme"),
+    path("display-mode/", views.set_display_mode, name="set_display_mode"),
     path("company/", views.company_information, name="company_information"),
     path("company/logo/", views.company_logo, name="company_logo"),
     path("records/<str:label>/<int:pk>/delete/", views.record_delete, name="record_delete"),

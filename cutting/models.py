@@ -11,7 +11,7 @@ from django.utils.translation import gettext_lazy as _
 
 from core.context import purge_flag
 from core.models import USER, TimeStampedModel
-from refdata.models import CuttingProduct, LayoutTemplate, Sheet, Strategy
+from refdata.models import CuttingProduct, FormerCode, LayoutTemplate, PsfEntry, Sheet, Strategy
 
 
 class JobSequence(models.Model):
@@ -121,6 +121,13 @@ class PlanRevision(TimeStampedModel):
         return super().delete(*args, **kwargs)
 
     @property
+    def frozen(self) -> dict[str, Any]:
+        """The snapshot of a calculated revision, for the places that require one."""
+        if self.snapshot is None:
+            raise ValueError(f"{self}: not calculated")
+        return self.snapshot
+
+    @property
     def is_superseded(self) -> bool:
         return self.released_at is not None and self.job.revisions.filter(
             rev__gt=self.rev, released_at__isnull=False).exists()
@@ -170,3 +177,91 @@ class ExecutionRecord(TimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.revision} — {self.sheets_cut}"
+
+
+# --- Production orders (FS 3.3). Own tables: altering cutting_planrevision would drop its
+# SQLite triggers. -------------------------------------------------------------------------
+def _released(revision_id: int) -> bool:
+    return not purge_flag.get() and PlanRevision.objects.filter(
+        pk=revision_id, released_at__isnull=False).exists()
+
+
+FROZEN = _("Un plan lancé est immuable.")
+
+
+class OrderEntry(TimeStampedModel):
+    """The PSF entry a revision was ordered from."""
+    revision = models.OneToOneField(PlanRevision, models.CASCADE, related_name="entry_link")
+    entry = models.ForeignKey(PsfEntry, models.PROTECT, related_name="orders",
+                              verbose_name=_("entrée PSF"))
+
+    class Meta:
+        verbose_name = _("entrée d'un ordre")
+        verbose_name_plural = _("entrées des ordres")
+        ordering = ["pk"]
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if _released(self.revision_id):
+            raise ValidationError(FROZEN)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
+        if _released(self.revision_id):
+            raise ValidationError(FROZEN)
+        return super().delete(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return f"{self.revision} → {self.entry}"
+
+
+class CountUnblock(TimeStampedModel):
+    """The Administrator's release despite a declared-count mismatch (FS §6.5), for one
+    revision. Written once."""
+    revision = models.OneToOneField(PlanRevision, models.CASCADE, related_name="count_unblock")
+    reason = models.TextField(_("motif"))
+    user = models.ForeignKey(USER, models.PROTECT, related_name="+")
+    at = models.DateTimeField(_("date"), default=timezone.now)
+
+    class Meta:
+        verbose_name = _("déblocage")
+        verbose_name_plural = _("déblocages")
+        ordering = ["at"]
+        constraints = [models.CheckConstraint(condition=~Q(reason=""),
+                                              name="unblock_needs_reason")]
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if not purge_flag.get() and (not self._state.adding or _released(self.revision_id)):
+            raise ValidationError(_("Un déblocage ne se modifie pas."))
+        super().save(*args, **kwargs)
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
+        if _released(self.revision_id):
+            raise ValidationError(FROZEN)
+        return super().delete(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return f"{self.revision} — {self.reason}"
+
+
+class DismissedNotice(TimeStampedModel):
+    """"Garder l'ancien code" (FS §5.9): on an order, or on the entry when there is no revision."""
+    former_code = models.ForeignKey(FormerCode, models.CASCADE, related_name="dismissals")
+    revision = models.ForeignKey(PlanRevision, models.CASCADE, null=True, blank=True,
+                                 related_name="dismissed_notices")
+    user = models.ForeignKey(USER, models.PROTECT, related_name="+")
+    at = models.DateTimeField(_("date"), default=timezone.now)
+
+    class Meta:
+        verbose_name = _("notice masquée")
+        verbose_name_plural = _("notices masquées")
+        ordering = ["at"]
+        constraints = [
+            models.UniqueConstraint(fields=["former_code"], condition=Q(revision__isnull=True),
+                                    name="uniq_dismissal_entry"),
+            models.UniqueConstraint(fields=["former_code", "revision"],
+                                    condition=Q(revision__isnull=False),
+                                    name="uniq_dismissal_order"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.revision or self.former_code.entry} — {self.former_code}"

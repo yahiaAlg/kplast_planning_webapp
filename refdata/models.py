@@ -6,13 +6,18 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils.translation import gettext_lazy as _
 
 from core.permissions import admin_acting
-from core.models import ReferenceModel, TimeStampedModel, length_field, optional_length
+from refdata import workbook
+from core.models import USER, ReferenceModel, TimeStampedModel, length_field, optional_length
+from engine.match import DimensionSet
+from engine.material import designation, sheet_width
+from engine.types import EngineError
 
 STEEL_DENSITY = Decimal("7850")  # kg/m³ (A-1)
+RESERVED_VERSION = 0  # catalogue version holding proposed codes; never published
 
 
 class Nature(models.TextChoices):
@@ -65,7 +70,7 @@ class CatalogueEntry(TimeStampedModel):
 
 class DimensionCode(CatalogueEntry):
     code = models.CharField(_("code"), max_length=2,
-                            validators=[RegexValidator(r"^(0[1-9]|1[0-9]|20)$")])
+                            validators=[RegexValidator(r"^(0[1-9]|[1-9][0-9])$")])
     label = models.CharField(_("libellé"), max_length=60)
     thickness = optional_length(_("épaisseur"))
     first = optional_length(_("première dimension"))
@@ -135,7 +140,22 @@ class Sheet(ReferenceModel):
         LENGTH = "length", _("Parallèle à la longueur")
         WIDTH = "width", _("Parallèle à la largeur")
 
+    class MarginMode(models.TextChoices):
+        NONE = "none", _("Aucune")
+        PERCENT = "percent", _("Pourcentage")
+        BOTH = "both", _("Deux côtés")
+        EACH = "each", _("Chaque côté")
+
     internal_id = models.CharField(_("identifiant"), max_length=20, unique=True)
+    raw_material = models.ForeignKey("RawMaterial", models.PROTECT, null=True, blank=True,
+                                     related_name="sheets", verbose_name=_("matière première"))
+    # Coil side margins (FS §6.6); `both` stores the same value on each side.
+    margin_mode = models.CharField(_("mode de marge"), max_length=7, choices=MarginMode,
+                                   default=MarginMode.NONE)
+    margin_percent = models.DecimalField(_("marge (%)"), max_digits=6, decimal_places=3,
+                                         null=True, blank=True)
+    margin_left = length_field(_("marge gauche"), default=Decimal(0))
+    margin_right = length_field(_("marge droite"), default=Decimal(0))
     dimension_code = models.ForeignKey(DimensionCode, models.PROTECT, null=True, blank=True,
                                        related_name="sheets")
     nature = models.CharField(_("nature"), max_length=1, choices=Nature)
@@ -155,12 +175,67 @@ class Sheet(ReferenceModel):
 
     class Meta:
         ordering = ["internal_id"]
-        constraints = [models.CheckConstraint(
-            condition=Q(profile="rect", width__gt=0, width__isnull=False,
-                        length__gt=0, length__isnull=False)
-            | Q(profile="scroll", height__gt=0, height__isnull=False,
-                mean_width__gt=0, mean_width__isnull=False),
-            name="sheet_profile_dimensions")]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(profile="rect", width__gt=0, width__isnull=False,
+                            length__gt=0, length__isnull=False)
+                | Q(profile="scroll", height__gt=0, height__isnull=False,
+                    mean_width__gt=0, mean_width__isnull=False),
+                name="sheet_profile_dimensions"),
+            models.CheckConstraint(
+                condition=Q(margin_left__gte=0, margin_right__gte=0)
+                & (Q(margin_percent__isnull=True)
+                   | Q(margin_percent__gte=0, margin_percent__lt=100)),
+                name="sheet_margins"),
+        ]
+
+    def clean(self) -> None:
+        check_entry_dimensions(sheet=self)
+        self._check_margins()
+        self._check_article()
+
+    def _check_margins(self) -> None:
+        mode, percent = self.margin_mode, self.margin_percent
+        left, right = Decimal(self.margin_left or 0), Decimal(self.margin_right or 0)
+        stray = {self.MarginMode.NONE: percent is not None or left or right,
+                 self.MarginMode.PERCENT: left or right,
+                 self.MarginMode.BOTH: percent is not None or left != right,
+                 self.MarginMode.EACH: percent is not None}
+        if any(bad for key, bad in stray.items() if key == mode):
+            raise ValidationError(_("Les marges saisies ne correspondent pas au mode choisi."))
+        if mode == self.MarginMode.NONE:
+            return
+        material = self.raw_material
+        if material is None or material.supply_form != RawMaterial.SupplyForm.COIL:
+            raise ValidationError(_("Seule une feuille issue d'une bobine a des marges latérales."))
+        try:
+            sheet_width(Decimal(material.width), mode, percent, left, right)
+        except EngineError:
+            raise ValidationError(
+                _("Les marges doivent être positives et laisser une largeur utile.")) from None
+
+    def _check_article(self) -> None:
+        """A sheet keeps its article's steel and size (FS §6.3, BR-24)."""
+        material = self.raw_material
+        if material is None or self.thickness is None:
+            return
+        scroll = self.profile == self.Profile.SCROLL
+        coil = material.supply_form == RawMaterial.SupplyForm.COIL
+        width = Decimal(material.width)
+        if coil:
+            width = sheet_width(width, self.margin_mode, self.margin_percent,
+                                Decimal(self.margin_left or 0), Decimal(self.margin_right or 0))
+        pairs = [(self.nature, material.nature),
+                 (Decimal(self.thickness), Decimal(material.thickness)),
+                 (self.height if scroll else self.width, width)]
+        if not coil:
+            pairs += [(self.profile, material.profile),
+                      (self.mean_width if scroll else self.length, material.sheet_length),
+                      (self.scroll_depth, material.scroll_depth)]
+        if any(own != article for own, article in pairs):
+            raise ValidationError(_(
+                "La feuille doit garder la nature, l'épaisseur et les dimensions de sa "
+                "matière première."))
 
     @property
     def area_mm2(self) -> Decimal:
@@ -174,7 +249,126 @@ class Sheet(ReferenceModel):
         return self.area_mm2 * self.thickness * STEEL_DENSITY * Decimal("1e-9")
 
     def __str__(self) -> str:
-        return self.internal_id
+        material = None if workbook.raw_of(self.internal_id) else self.raw_material
+        if material and material.supply_form == RawMaterial.SupplyForm.BUNDLE:
+            return material.designation
+        scroll = self.profile == self.Profile.SCROLL
+        return workbook.sheet_label(
+            self.internal_id, self.nature, self.thickness,
+            self.height if scroll else self.width, self.mean_width if scroll else self.length)
+
+
+def check_article_code(value: str) -> None:
+    """The single place for the company numbering rule of raw material articles (V-49).
+    The rule is not received yet: any code is accepted."""
+
+
+class RawMaterial(ReferenceModel):
+    """What the plant has or buys (FS §6.3): a coil, or a bundle of cut sheets."""
+    class SupplyForm(models.TextChoices):
+        COIL = "coil", _("Bobine")
+        BUNDLE = "bundle", _("Fardeau de feuilles")
+
+    HS_CODES = {Nature.TINPLATE: "7210121000", Nature.ECCS: "7210501000"}
+    BUNDLE_FIELDS = ("sheet_length", "profile", "scroll_depth", "sheets_per_bundle",
+                     "declared_count", "declared_product")
+
+    article_code = models.CharField(_("code article"), max_length=30, blank=True,
+                                    validators=[check_article_code])
+    supply_form = models.CharField(_("forme d'approvisionnement"), max_length=6,
+                                   choices=SupplyForm)
+    designation = models.CharField(_("désignation"), max_length=80, editable=False)
+    description = models.CharField(_("description"), max_length=200, blank=True)
+    nature = models.CharField(_("type d'acier"), max_length=1, choices=Nature)
+    grade = models.CharField(_("nuance / trempe"), max_length=40, blank=True)
+    thickness = length_field(_("épaisseur"))
+    width = length_field(_("largeur"))
+    sheet_length = optional_length(_("longueur de feuille"))
+    profile = models.CharField(_("profil"), max_length=6, choices=Sheet.Profile, blank=True)
+    scroll_depth = optional_length(_("profondeur zig-zag d"))
+    sheets_per_bundle = models.PositiveIntegerField(_("feuilles par fardeau"), null=True,
+                                                    blank=True)
+    declared_count = models.PositiveIntegerField(_("pièces par feuille déclarées"), null=True,
+                                                 blank=True)
+    declared_product = models.ForeignKey("CuttingProduct", models.PROTECT, null=True, blank=True,
+                                         related_name="declared_materials",
+                                         verbose_name=_("pièce déclarée"))
+    hs_code = models.CharField(_("code SH"), max_length=10, blank=True)
+
+    class Meta:
+        verbose_name = _("matière première")
+        verbose_name_plural = _("matières premières")
+        ordering = ["designation", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["article_code"], condition=~Q(article_code=""),
+                                    name="uniq_article_code"),
+            models.CheckConstraint(
+                condition=Q(supply_form="coil")
+                | Q(sheet_length__isnull=False, sheet_length__gt=0),
+                name="bundle_has_length"),
+            models.CheckConstraint(condition=Q(thickness__gt=0, width__gt=0),
+                                   name="raw_material_positive"),
+        ]
+
+    def make_designation(self) -> str:
+        length = self.sheet_length
+        return designation(self.nature, self.supply_form, Decimal(str(self.thickness)),
+                           Decimal(str(self.width)),
+                           None if length is None else Decimal(str(length)))
+
+    def clean(self) -> None:
+        self.article_code = self.article_code.strip()
+        errors: dict[str, Any] = {}
+        positive = _("La valeur doit être positive.")
+        for name in ("thickness", "width", "sheet_length", "scroll_depth", "sheets_per_bundle",
+                     "declared_count"):
+            value = getattr(self, name)
+            if value is not None and value <= 0:
+                errors[name] = positive
+        if self.supply_form == self.SupplyForm.COIL:
+            for name in self.BUNDLE_FIELDS:
+                attribute = "declared_product_id" if name == "declared_product" else name
+                if getattr(self, attribute) not in (None, ""):
+                    errors[name] = _("Réservé aux fardeaux.")
+        elif self.supply_form == self.SupplyForm.BUNDLE:
+            required = _("Obligatoire pour un fardeau.")
+            if self.sheet_length is None:
+                errors["sheet_length"] = required
+            if not self.profile:
+                errors["profile"] = required
+            if self.profile == Sheet.Profile.SCROLL and self.scroll_depth is None:
+                errors["scroll_depth"] = required
+            if self.profile == Sheet.Profile.RECT and self.scroll_depth is not None:
+                errors["scroll_depth"] = _("Réservé au profil zig-zag.")
+            if (self.declared_count is None) != (self.declared_product_id is None):
+                name = "declared_count" if self.declared_count is None else "declared_product"
+                errors[name] = _("Le nombre déclaré et sa pièce vont ensemble.")
+        if errors:
+            raise ValidationError(errors)
+        self._check_linked_sheets()
+
+    def _check_linked_sheets(self) -> None:
+        if not self.pk or not self.sheets.exists():
+            return
+        stored = RawMaterial.objects.get(pk=self.pk)
+        fixed = ("supply_form", "nature", "thickness", "width", "sheet_length", "profile",
+                 "scroll_depth")
+        if any(getattr(self, name) != getattr(stored, name) for name in fixed):
+            raise ValidationError(_(
+                "Des feuilles utilisent cet article : sa nature et ses dimensions sont figées."))
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        self.designation = self.make_designation()
+        self.hs_code = self.hs_code or self.HS_CODES.get(Nature(self.nature), "")
+        fields = kwargs.get("update_fields")
+        if fields is not None:
+            kwargs["update_fields"] = {*fields, "designation", "hs_code"}
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        text = f"{self.designation} — {self.get_supply_form_display()}"
+        twins = RawMaterial.objects.filter(designation=self.designation).exclude(pk=self.pk)
+        return f"{text} — {self.grade}" if self.grade and twins.exists() else text
 
 
 class CuttingProduct(ReferenceModel):
@@ -217,8 +411,17 @@ class CuttingProduct(ReferenceModel):
             models.CheckConstraint(condition=Q(cans_per_blank__gte=1), name="product_cans_gte_1"),
         ]
 
+    def clean(self) -> None:
+        check_entry_dimensions(product=self)
+
     def __str__(self) -> str:
-        return self.code
+        if self.code.startswith(workbook.NEW_PREFIX):
+            entry = self.psf_entries.order_by("pk").first()
+            if entry:
+                label = workbook.product_label(self.code, entry.article_code, entry.designation)
+                height = self.can_height
+                return label if height is None else f"{label} — h{Decimal(height).normalize():f}"
+        return workbook.product_label(self.code)
 
 
 class LayoutTemplate(ReferenceModel):
@@ -257,8 +460,180 @@ class LayoutTemplate(ReferenceModel):
                 name="template_drawing_proof"),
         ]
 
+    def clean(self) -> None:
+        # The parameters are part of the entries that use this template (FS §5.6).
+        before = LayoutTemplate.objects.filter(pk=self.pk).first() if self.pk else None
+        names = ("strategy", "t1", "t2", "web", "margin_side", "margin_top",
+                 "min_edge_clearance", "scroll_depth")
+        if before and any(getattr(before, n) != getattr(self, n) for n in names):
+            for entry in self.psf_entries.exclude(status=self.Status.ARCHIVED):
+                check_entry_editable(entry)
+
     def __str__(self) -> str:
         return f"{self.product} / {self.sheet} / {self.strategy} v{self.version}"
+
+
+def dimension_set(sheet: Sheet, product: CuttingProduct) -> DimensionSet:
+    def number(value: Any) -> Any:  # None stays None; engine has no strict Optional
+        return None if value in (None, "") else Decimal(str(value))
+
+    scroll = sheet.profile == Sheet.Profile.SCROLL
+    disc = product.geometry == CuttingProduct.Geometry.DISC
+    part = product.cut_reference.part_kind
+
+    def only(wanted: bool, value: Any) -> Any:
+        return value if wanted else None
+
+    return DimensionSet(
+        nature=sheet.nature, thickness=number(sheet.thickness),
+        sheet_width=number(sheet.height if scroll else sheet.width),
+        sheet_length=number(sheet.mean_width if scroll else sheet.length),
+        part=part, diameter=number(product.diameter),
+        can_height=only(part in ("body", "drd"), number(product.can_height)),
+        flan_height=only(not disc, number(product.welding_height)),
+        flan_length=only(not disc, number(product.blank_length)),
+        cans_per_blank=only(not disc, product.cans_per_blank),
+        blank_diameter=only(disc, number(product.blank_diameter)))
+
+
+class PsfEntry(ReferenceModel):
+    """One confirmed dimensioning (FS §5.6). Its dimensions and technical parameters are those
+    of its sheet, product and layout template; `fingerprint` is derived from them."""
+    class Origin(models.TextChoices):
+        DRAWING = "drawing", _("Plan technique")
+        MANUAL = "manual", _("Saisie manuelle")
+
+    # Stored as written for the listed products; derived for new entries (step 3a).
+    article_code = models.CharField(_("code article"), max_length=9, blank=True)
+    designation = models.CharField(_("désignation"), max_length=150)
+    sheet = models.ForeignKey(Sheet, models.PROTECT, related_name="psf_entries")
+    product = models.ForeignKey(CuttingProduct, models.PROTECT, related_name="psf_entries")
+    template = models.ForeignKey(LayoutTemplate, models.PROTECT, null=True, blank=True,
+                                 related_name="psf_entries")
+    origin = models.CharField(_("origine"), max_length=7, choices=Origin, default=Origin.MANUAL)
+    # Segments of the code still "proposé": not yet in a published catalogue (FS §5.8).
+    proposed_dimension = models.BooleanField(_("code dimension proposé"), default=False)
+    proposed_cut = models.BooleanField(_("référence de coupe proposée"), default=False)
+    fingerprint = models.CharField(max_length=64, editable=False)
+    validated_by = models.ForeignKey(USER, models.PROTECT, null=True, blank=True, editable=False,
+                                     related_name="+", verbose_name=_("validé par"))
+    validated_at = models.DateTimeField(_("validé le"), null=True, blank=True, editable=False)
+    last_used_at = models.DateTimeField(_("dernière utilisation"), null=True, blank=True,
+                                        editable=False)
+
+    class Meta:
+        verbose_name = _("entrée PSF")
+        verbose_name_plural = _("entrées PSF")
+        ordering = [F("last_used_at").desc(nulls_last=True), "designation", "pk"]
+        constraints = [models.UniqueConstraint(
+            fields=["fingerprint"], condition=~Q(status="archived"),
+            name="uniq_entry_dimensions")]
+
+    @property
+    def raw_material(self) -> RawMaterial | None:
+        """The article used first: the one of the entry's own sheet."""
+        return self.sheet.raw_material
+
+    def dimension_set(self) -> DimensionSet:
+        return dimension_set(self.sheet, self.product)
+
+    def in_approved_plan(self) -> bool:
+        """Such an entry is not edited, only corrected (FS §5.6): an approved revision was
+        ordered from it, or is on its own product and sheet."""
+        return (self.orders.filter(revision__approved_at__isnull=False).exists()
+                or self.product.revisions.filter(
+                    sheet_id=self.sheet_id, approved_at__isnull=False).exists())
+
+    def clean(self) -> None:
+        if not (self.sheet_id and self.product_id):
+            return
+        template = self.template
+        if template and (template.sheet_id != self.sheet_id
+                         or template.product_id != self.product_id):
+            raise ValidationError({"template": _("Le gabarit ne correspond pas à l'entrée.")})
+        self.fingerprint = self.dimension_set().fingerprint()  # for the uniqueness check
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        self.fingerprint = self.dimension_set().fingerprint()
+        fields = kwargs.get("update_fields")
+        if fields is not None:
+            kwargs["update_fields"] = {*fields, "fingerprint"}
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        height = self.product.can_height
+        text = f"{self.article_code or _('proposé')} — {self.designation}"
+        return text if height is None else f"{text} — h{Decimal(height).normalize():f}"
+
+
+def check_entry_dimensions(sheet: Sheet | None = None,
+                           product: CuttingProduct | None = None) -> None:
+    """Refuse an edit that would give an entry the dimensions of another one."""
+    record = sheet or product
+    if record is None or not record.pk or (product and not product.cut_reference_id):
+        return
+    live = PsfEntry.objects.exclude(status=ReferenceModel.Status.ARCHIVED)
+    for entry in live.filter(**({"sheet": record} if sheet else {"product": record})):
+        value = dimension_set(sheet or entry.sheet, product or entry.product).fingerprint()
+        # entry.sheet and entry.product are read again: they hold the values before the edit.
+        if value != entry.dimension_set().fingerprint():
+            check_entry_editable(entry)
+        if live.exclude(pk=entry.pk).filter(fingerprint=value).exists():
+            raise ValidationError(_("Ces dimensions sont déjà celles d'une autre entrée PSF."))
+
+
+def check_entry_editable(entry: PsfEntry) -> None:
+    """The Administrator keeps full edit rights (client request)."""
+    if not admin_acting() and entry.in_approved_plan():
+        raise ValidationError(_(
+            "L'entrée PSF %s est utilisée par un plan approuvé : corrigez-la, ce qui crée une "
+            "nouvelle entrée.") % entry)
+
+
+class FormerCode(TimeStampedModel):
+    """A code an entry carried before a shift (FS §5.9); it stays valid."""
+    entry = models.ForeignKey(PsfEntry, models.CASCADE, related_name="former_codes")
+    code = models.CharField(_("ancien code"), max_length=9, db_index=True)
+    # The last published version under which the entry held this code.
+    catalogue_version = models.ForeignKey(CatalogueVersion, models.PROTECT,
+                                          related_name="former_codes")
+
+    class Meta:
+        verbose_name = _("ancien code")
+        verbose_name_plural = _("anciens codes")
+        ordering = ["entry", "catalogue_version__number"]
+        constraints = [models.UniqueConstraint(
+            fields=["entry", "code", "catalogue_version"], name="uniq_former_code")]
+
+    def __str__(self) -> str:
+        return f"{self.code} ({self.catalogue_version})"
+
+
+class LayoutVariant(TimeStampedModel):
+    """Same entry and code, other parameters on one bundle article (FS §6.5)."""
+    entry = models.ForeignKey(PsfEntry, models.CASCADE, related_name="variants")
+    raw_material = models.ForeignKey(RawMaterial, models.PROTECT,
+                                     related_name="layout_variants")
+    template = models.ForeignKey(LayoutTemplate, models.PROTECT, related_name="layout_variants")
+
+    class Meta:
+        verbose_name = _("variante de disposition")
+        verbose_name_plural = _("variantes de disposition")
+        ordering = ["entry", "pk"]
+        constraints = [models.UniqueConstraint(fields=["entry", "raw_material"],
+                                               name="uniq_layout_variant")]
+
+    def clean(self) -> None:
+        if not (self.entry_id and self.raw_material_id and self.template_id):
+            return
+        if self.raw_material.supply_form != RawMaterial.SupplyForm.BUNDLE:
+            raise ValidationError({"raw_material": _("Réservé aux fardeaux.")})
+        if (self.template.product_id != self.entry.product_id
+                or self.template.sheet.raw_material_id != self.raw_material_id):
+            raise ValidationError({"template": _("Le gabarit ne correspond pas à l'entrée.")})
+
+    def __str__(self) -> str:
+        return f"{self.entry} / {self.raw_material}"
 
 
 class Compatibility(TimeStampedModel):

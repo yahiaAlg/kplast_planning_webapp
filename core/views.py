@@ -66,6 +66,26 @@ def set_theme(request: HttpRequest) -> HttpResponse:
     return redirect_back(request, resolve_url(settings.LOGIN_REDIRECT_URL))
 
 
+def save_display_mode(user: Any, mode: str) -> bool:
+    """Remembered per user; False for an unknown mode. Updates `user.profile` in place."""
+    if mode not in Profile.DisplayMode.values:
+        return False
+    profile, _created = Profile.objects.get_or_create(user=user)
+    profile.display_mode = mode
+    profile.save(update_fields=["display_mode"])
+    user.profile = profile
+    return True
+
+
+@login_required
+@require_POST
+def set_display_mode(request: HttpRequest) -> HttpResponse:
+    """The Simplifié | Technique switch (FS §11.5)."""
+    if not save_display_mode(request.user, request.POST.get("display_mode", "")):
+        messages.error(request, _("Mode d'affichage inconnu."))
+    return redirect_back(request, resolve_url(settings.LOGIN_REDIRECT_URL))
+
+
 @login_required
 @require_capability("manage_users")  # "Users and settings": Admin only
 @require_http_methods(["GET", "POST"])

@@ -8,7 +8,9 @@ from django.urls import reverse
 
 from cutting import services
 from cutting.explain import explain, num
-from refdata.models import CuttingProduct, Sheet
+from cutting.reports import coil_figures, summary_rows
+from cutting.tests.test_entries import EntryCase
+from refdata.models import CuttingProduct, RawMaterial, Sheet
 
 
 class ExplainTests(TestCase):
@@ -44,7 +46,7 @@ class ExplainTests(TestCase):
         job = self.job("DP-END-52", "SH-E52", "STAGGERED_SCROLL")
         data = explain(job.current_revision.snapshot)
         self.assertEqual({f["key"] for f in data["facts"]} - set(data["cards"]), set())
-        self.assertIn("15 × 14 = 210", data["cards"]["pieces"]["summary"])
+        self.assertIn("14 × 13 = 182", data["cards"]["pieces"]["summary"])
         self.assertNotIn("welding", data["cards"])
         self.assertEqual(data["plan"]["margins"], [])
 
@@ -58,3 +60,35 @@ class ExplainTests(TestCase):
     def test_figures_are_french(self) -> None:
         self.assertEqual(num("1234567.5000"), "1\u202f234\u202f567,5")
         self.assertEqual(num(12), "12")
+
+class CoilMarginTests(EntryCase):  # TC-85
+    def order_with_margins(self):
+        coil = RawMaterial.objects.create(supply_form="coil", nature="1", grade="TH550",
+                                          thickness=Decimal("0.16"), width=Decimal(962),
+                                          status="active")
+        return self.order(self.save(self.body(
+            material=coil, margin_mode="both", margin_left=Decimal(5),
+            margin_right=Decimal(5))))
+
+    def test_order_and_summary_give_coil_steel_and_margin_scrap(self):
+        revision = self.order_with_margins().current_revision
+        figures = coil_figures(revision.snapshot)
+        self.assertEqual([num(figures["sheet"][k]) for k in ("coil_kg", "sheet_kg", "scrap_kg")],
+                         ["1,119", "1,107", "0,012"])
+        sheets = revision.snapshot["plan"]["result"]["sheets"]
+        self.assertEqual(figures["order"]["coil_kg"], figures["sheet"]["coil_kg"] * sheets)
+        rows = dict(summary_rows(revision))
+        self.assertEqual(rows["Chute de marges (kg)"], figures["order"]["scrap_kg"])
+        data = explain(revision.snapshot)
+        self.assertEqual({f["key"] for f in data["facts"]} - set(data["cards"]), set())
+        self.assertIn("margin_scrap", data["cards"])
+        # Without the article (frozen before it was kept), the margins give the same width.
+        del revision.snapshot["references"]["raw_material"]
+        self.assertEqual(coil_figures(revision.snapshot), figures)
+
+    def test_nothing_without_margins(self):
+        revision = self.order(self.save(self.body())).current_revision
+        self.assertIsNone(coil_figures(revision.snapshot))
+        self.assertNotIn("Chute de marges (kg)", dict(summary_rows(revision)))
+        self.assertNotIn("coil", explain(revision.snapshot)["cards"])
+

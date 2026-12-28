@@ -10,7 +10,7 @@ Templates to write later (standalone, @media print, A4/A3 landscape; all get `co
 """
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any, Callable, cast
 from django.http import HttpRequest, HttpResponse
 from django.http.response import HttpResponseBase
 from cutting.models import CuttingJob, PlanRevision
@@ -29,8 +29,9 @@ from core.exports import csv_response, log_export
 from core.http import require_capability
 from core.models import CompanyInformation
 from cutting import reports
-from cutting.drawing import render_svg
-from cutting.models import PlanRevision
+from cutting.display import is_simple, simple_view
+from cutting.drawing import render_simple, render_svg
+from cutting.models import CuttingJob, PlanRevision
 
 
 def output(kind: str) -> Callable[[_Builder], View]:
@@ -56,14 +57,20 @@ def _filename(revision: PlanRevision, suffix: str) -> str:
     return f"{revision.job.number}-r{revision.rev}{suffix}"
 
 
-def _print(request: HttpRequest, revision: PlanRevision, template: str, **context: Any) -> HttpResponse:
+def _print(request: HttpRequest, revision: PlanRevision, template: str, simple: bool = False,
+           **context: Any) -> HttpResponse:
+    """`simple` pages show the Simplifié view; every page names its mode (FS §11.5)."""
+    if simple:
+        context["simple"] = simple_view(cast("dict[str, Any]", revision.snapshot), str(revision),
+                                        grey=True)
     return render(request, f"cutting/{template}.html",
                   {"revision": revision, "tb": reports.title_block(revision),
+                   "mode_name": _("Simplifié") if simple else _("Technique"),
                    "company": CompanyInformation.load(), **context})
 
 
 def _svg(revision: PlanRevision, grey: bool = False) -> str:
-    return render_svg(revision.snapshot["plan"], str(revision), grey)
+    return render_svg(revision.frozen["plan"], str(revision), grey)
 
 
 @output("svg")
@@ -73,22 +80,39 @@ def plan_svg(request: HttpRequest, revision: PlanRevision) -> HttpResponse:
     return response
 
 
+@output("image")
+def simple_image(request: HttpRequest, revision: PlanRevision) -> HttpResponse:
+    """The simplified drawing as a file (FS §11.5)."""
+    response = HttpResponse(render_simple(cast("dict[str, Any]", revision.snapshot), str(revision)),
+                            content_type="image/svg+xml")
+    response["Content-Disposition"] = (
+        f'attachment; filename="{_filename(revision, "-simplifie.svg")}"')
+    return response
+
+
 @output("plan_print")
 def plan_print(request: HttpRequest, revision: PlanRevision) -> HttpResponse:
-    return _print(request, revision, "plan_print",
+    return _print(request, revision, "plan_print", is_simple(request.user),
                   svg=mark_safe(_svg(revision, grey=True)),  # text is escaped by render_svg
-                  figures=revision.snapshot["plan"]["result"],
-                  areas=reports.area_rows(revision.snapshot),
-                  warnings=reports.warning_texts(revision.snapshot),
+                  figures=revision.frozen["plan"]["result"],
+                  areas=reports.area_rows(revision.frozen),
+                  warnings=reports.warning_texts(revision.frozen),
+                  unblock=getattr(revision, "count_unblock", None),
                   approvals=revision.approvals.select_related("user"),
                   executions=revision.executions.select_related("operator"))
 
 
 @output("summary_print")
 def summary_print(request: HttpRequest, revision: PlanRevision) -> HttpResponse:
-    return _print(request, revision, "summary_print", rows=reports.summary_rows(revision),
-                  areas=reports.area_rows(revision.snapshot),
-                  warnings=reports.warning_texts(revision.snapshot))
+    inputs = cast("dict[str, Any]", revision.snapshot)["inputs"]
+    units = dict(CuttingJob._meta.get_field("unit").flatchoices)
+    return _print(request, revision, "summary_print", is_simple(request.user),
+                  rows=reports.summary_rows(revision),
+                  areas=reports.area_rows(revision.frozen),
+                  warnings=reports.warning_texts(revision.frozen),
+                  quantity=inputs["quantity"], unit=units.get(inputs["unit"], inputs["unit"]),
+                  coil=reports.coil_figures(revision.snapshot),
+                  unblock=getattr(revision, "count_unblock", None))
 
 
 @output("summary_csv")
@@ -99,7 +123,7 @@ def summary_csv(request: HttpRequest, revision: PlanRevision) -> HttpResponse:
 
 @output("comparison_print")
 def comparison_print(request: HttpRequest, revision: PlanRevision) -> HttpResponse:
-    comparison = revision.snapshot.get("comparison")
+    comparison = revision.frozen.get("comparison")
     if comparison is None:  # calculated before comparisons were frozen
         raise Http404
     return _print(request, revision, "comparison_print", comparison=comparison)

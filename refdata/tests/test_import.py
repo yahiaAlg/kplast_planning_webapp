@@ -43,19 +43,17 @@ class ArticleCodeImportTests(TestCase):
         self.login("methods")
         response = self.post("\ufeffcode;sheet;product\n"
                              "D04110311;SH-B101;FP-73-101\n"
-                             "D04110411;SH-B101;FP-73-101\n"  # V-10
+                             "D04110411;SH-B101;FP-73-101\n"  # workbook code
                              "\n"
-                             "D06110511;;\n"  # V-11
+                             "D06110511;;\n"  # workbook code
                              "D04110311;SH-??;\n")
         self.assertRedirects(response, self.url, fetch_redirect_response=False)
         report = self.client.get(self.url).context["report"]
         self.assertEqual((report["total"], report["catalogue_version"]), (4, 1))
-        self.assertEqual([r["line"] for r in report["accepted"]], [2])
+        self.assertEqual([r["line"] for r in report["accepted"]], [2, 3, 5])
         rejected = {r["line"]: (r["code"], [e["code"] for e in r["errors"]])
                     for r in report["rejected"]}
-        self.assertEqual(rejected, {3: ("D04110411", ["E-CODE-CUT"]),
-                                    5: ("D06110511", ["E-CODE-CUT"]),
-                                    6: ("D04110311", ["E-INPUT"])})
+        self.assertEqual(rejected, {6: ("D04110311", ["E-INPUT"])})
         self.assertIsNone(self.client.get(self.url).context["report"])  # shown once
         self.assertFalse(Sheet.objects.filter(internal_id="SH-??").exists())
 

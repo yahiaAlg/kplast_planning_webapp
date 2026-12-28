@@ -3,15 +3,18 @@ from decimal import Decimal as D
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.utils import timezone
 
+from core import records
 from core.errors import ServiceError
 from cutting import services
 from cutting.api import released_plan
+from cutting.models import CountUnblock, DismissedNotice, OrderEntry
 from cutting.planning import compare_layouts, digest
 from refdata.models import (CatalogueVersion, CutReference, CuttingProduct, DimensionCode,
-                            LayoutTemplate, Sheet, SourceDocument)
+                            FormerCode, LayoutTemplate, PsfEntry, Sheet, SourceDocument)
 
 
 class WorkflowTests(TestCase):
@@ -105,6 +108,43 @@ class WorkflowTests(TestCase):
         self.refused("E-TRIAL", "submit", "planner", job)  # old approval no longer counts
         job = self.act("decide_trial", "manager", job, approve=True)
         self.assertEqual(self.act("submit", "planner", job).status, "submitted")
+
+    def test_order_records_freeze_with_the_release(self):
+        job = self.calculated()
+        revision = job.current_revision
+        entry = PsfEntry.objects.create(
+            article_code="D02110111", designation="END 65", sheet=self.sheet,
+            product=self.product, status="active")
+        link = OrderEntry.objects.create(revision=revision, entry=entry)
+        methods = self.users["methods"]
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            CountUnblock.objects.create(revision=revision, user=methods, reason="")
+        unblock = CountUnblock.objects.create(revision=revision, user=methods, reason="essai")
+        with self.assertRaises(ValidationError):
+            unblock.save()  # written once
+        job = self.act("release", "methods", self.act(
+            "approve", "methods", self.act("submit", "planner", job)))
+        former = FormerCode.objects.create(
+            entry=entry, code="D15123112", catalogue_version=CatalogueVersion.objects.get(number=1))
+        for on in (None, job.current_revision):  # kept on the entry, and on a released order
+            DismissedNotice.objects.create(former_code=former, revision=on, user=methods)
+            with self.assertRaises(IntegrityError), transaction.atomic():
+                DismissedNotice.objects.create(former_code=former, revision=on, user=methods)
+        for record in (link, unblock):
+            with self.subTest(record), self.assertRaises(ValidationError):
+                record.delete()
+        with self.assertRaises(ValidationError):
+            link.save()
+        records.collect(job).groups()
+        records.delete(job)  # the Administrator deletion still takes everything with it
+        self.assertFalse(OrderEntry.objects.exists() or CountUnblock.objects.exists())
+
+    def test_display_mode_default(self):
+        for role, mode in (("planner", "technical"), ("manager", "simple"), ("viewer", "simple")):
+            self.assertEqual(self.users[role].profile.effective_display_mode, mode)
+        profile = self.users["viewer"].profile
+        profile.display_mode = "technical"
+        self.assertEqual(profile.effective_display_mode, "technical")
 
     def test_no_code_cannot_release(self):  # TC-22, TC-43
         job = self.act("submit", "planner", self.calculated(self.uncoded))

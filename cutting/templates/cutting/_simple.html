@@ -1,0 +1,6 @@
+<p class="mb-2"><strong>{% if code_label == "—" %}Sans code{% else %}{{ code_label }}{% endif %}</strong> · {{ designation }} · <span class="badge border text-body">{{ simple.status }}</span></p>
+<div class="row g-3 mb-3 align-items-start"><div class="col-xl-9"><section class="panel"><h2>Plan de coupe</h2><div class="plan">{{ simple.svg }}</div>
+<p class="mt-2 mb-0 fw-semibold" id="piece-info" aria-live="polite">Touchez une pièce pour lire son numéro et sa taille.</p>
+{% if image_url %}<a class="btn btn-sm btn-outline-secondary mt-2" href="{{ image_url }}"><i class="bx bx-download" aria-hidden="true"></i> Télécharger l’image</a>{% endif %}</section></div>
+<div class="col-xl-3"><dl class="panel simple-figures">{% for f in simple.figures %}<div{% if f.key == "overlap" %} class="part"{% endif %}><dt>{{ f.label }}</dt><dd>{{ f.value }} {{ f.unit }}</dd></div>{% endfor %}</dl></div></div>
+<section class="panel mb-3"><h2>Résultats</h2><div class="table-responsive"><table class="table mb-0"><tbody>{% for r in simple.table %}<tr><th scope="row">{{ r.label }}{% if r.hint %}<div class="form-text">{{ r.hint }}</div>{% endif %}</th><td class="text-end">{{ r.value }} {{ r.unit }}</td></tr>{% endfor %}</tbody></table></div></section>

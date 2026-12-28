@@ -21,6 +21,9 @@ CAPABILITIES = {
     "run_estimates": {R.ADMIN, R.METHODS, R.PLANNER, R.PURCHASING, R.MANAGER},
     "view": set(R),
     "manage_users": {R.ADMIN},
+    "register_material": {R.ADMIN, R.METHODS, R.PLANNER},  # as draft
+    "validate_entries": {R.ADMIN, R.METHODS},
+    "unblock_count": {R.ADMIN},  # release despite a declared-count mismatch
 }
 
 

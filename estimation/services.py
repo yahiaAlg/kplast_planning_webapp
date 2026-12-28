@@ -28,6 +28,7 @@ from core.permissions import require
 from cutting.planning import build_plan, reference_warnings
 from engine import ENGINE_VERSION
 from engine.balance import quantities
+from engine.material import coil_usage
 from engine.numbers import ceil, precise
 from engine.types import EngineError
 from estimation import rules
@@ -112,7 +113,7 @@ class _Run:
     # --- lines -------------------------------------------------------------
 
     def add(self, month: date, can_format: CanFormat, material: str, quantity: Decimal, *, part: str = "", sheets: int | None = None, rate: ConsumptionRate | None = None,
-            diameter: Decimal | None = None) -> None:
+            diameter: Decimal | None = None, margin_scrap: Decimal | None = None) -> None:
         quantity = rules.quantize(quantity)
         unit = rules.UNITS[material]
         price, later = self.price(material, month, diameter)
@@ -131,6 +132,7 @@ class _Run:
         self.lines.append(EstimateLine(
             month=month, can_format=can_format, part=part, material=material,
             quantity=quantity, unit=unit, sheets=sheets,
+            margin_scrap=rules.quantize(margin_scrap) if margin_scrap else None,
             price=price.amount if price and cost is not None else None, cost=cost,
             rate=rate, unit_price=price if cost is not None else None))
 
@@ -189,8 +191,10 @@ class _Run:
         kind, diameter = product.cut_reference.part_kind, product.diameter
         common: dict[str, Any] = {"part": part.role, "part_kind": kind}
 
+        scrap = _margin_scrap(sheet, sheets)  # bought with the coil (FS §17)
         self.add(month, can_format, rules.NATURE_MATERIAL[sheet.nature],
-                 needed["mass_kg"] / 1000, part=part.role, sheets=sheets)
+                 (needed["mass_kg"] + scrap) / 1000, part=part.role, sheets=sheets,
+                 margin_scrap=scrap / 1000)
         area_m2 = sheets * sheet.area_mm2 / 1_000_000
         for material in rules.COATINGS.get(kind, ()):
             self.add_rated(month, can_format, material, area_m2=area_m2, **common)
@@ -303,6 +307,17 @@ class _Run:
         for material in rules.PACKAGING:
             self.add_rated(month, can_format, material, cans=cans)
         self.line(month, can_format, cans)
+
+
+def _margin_scrap(sheet: Sheet, sheets: int) -> Decimal:
+    """kg cut from the sides of the coil for those sheets (FS §6.6); 0 without margins."""
+    if sheet.margin_mode == sheet.MarginMode.NONE or sheet.raw_material is None:
+        return Decimal(0)
+    scroll = sheet.profile == sheet.Profile.SCROLL
+    width, length = ((sheet.height, sheet.mean_width) if scroll
+                     else (sheet.width, sheet.length))
+    return coil_usage(sheets, sheet.raw_material.width, width, length,
+                      sheet.thickness)["scrap_kg"]
 
 
 def _month_end(month: date) -> date:
