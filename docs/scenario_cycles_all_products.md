@@ -2,6 +2,8 @@
 
 Run on newly seeded databases through the application’s own views and forms (test client, SQLite), not clicked through in a browser.
 
+Amended on 29/12/2026 for the update 3.4 screens. In headless Chromium, steps 1 to 5 of Parts A to D (13 products, both modes) and of E1 to E4 were replayed: figures match, except E4 (see there). Steps 6 to 9 were not replayed for these.
+
 - **Parts A to D:** all 13 saved entries, each in Technique and Simplifié, from material to execution.
 - **Part E:** a new entry for each product type.
 - **Sections 5 to 8:** changes, new materials, bundles, code shift and blocking messages. These were run on a separate fresh database, so their order numbers start again at `0001`.
@@ -16,7 +18,9 @@ python manage.py createsuperuser
 python manage.py runserver   # http://127.0.0.1:8000/
 ```
 
-Then, as Administrator, open **Utilisateurs** and create `planner`, `methods`, `manager`, `operator` and `viewer`, each with the matching role.
+Then, as Administrator, open **Référentiel → Utilisateurs** and create `planner`, `methods`, `manager`, `operator` and `viewer`, each with the matching role.
+
+On an existing database, run `python manage.py migrate` after installing update 3.4 (migration `refdata/0007`).
 
 Starting state: 17 raw materials, 13 saved entries, 35 open points to validate, no orders.
 
@@ -51,6 +55,28 @@ stateDiagram-v2
 ```
 
 The guided order (**Nouvel ordre**) has five steps: Matière, Dimensions, Vérification, Quantité, Confirmation. Nothing is saved before **Confirmer l’ordre**, and the saved order is already *Calculated*.
+
+### Screen controls (update 3.4)
+
+- **+ beside a list** opens that record’s form in a popup. **Ajouter** saves it and selects it in the list. It shows only to roles allowed to add: the Planner gets it for raw materials (step 1 of **Nouvel ordre**); Methods and the Administrator also get it for value lists, source drawings, products and other reference records. Dimension codes and cut references are Administrator only once a catalogue is published.
+- **Gear** opens the list’s own page in a new tab. Some places have a gear and no +: **Nouveau travail** and **Modifier**, estimate demand and pinned versions, and the PSF builder.
+- **Sort:** click a column header to cycle ascending, descending, off.
+- **Filter:** type under a header. Case, accents and decimal commas are ignored, and paginated lists search every page. There is none on the compatibility matrix, print pages, result and comparison tables, or action columns.
+- **Confirmer:** **Approuver**, **Rejeter**, **Décider de l’essai**, **Enregistrer l’exécution** and **Annuler le travail** open a small form that ends with **Confirmer**. **Calculer**, **Soumettre** and **Lancer** act at once. Validating an entry ends with **Confirmer la validation**.
+- **Unit:** on the quantity step, **Unité** opens on *Flans*. Choose **Boîtes** wherever a scenario counts cans.
+
+### Buttons follow role and state
+
+An action that the role or state doesn’t allow normally has no button. The quoted refusals for self-approval and blocked releases do appear on screen.
+
+### Screen defects found in the browser
+
+| Where | What happens | Workaround |
+|---|---|---|
+| Step 2 and **Saisir les dimensions**, type DRD | **Hauteur boîte** is hidden but required; the form comes back with no visible message | Type the height while **Type de pièce** is still *Corps 3 pièces*, then switch to *DRD*. A saved entry can also be ordered from **Entrées enregistrées** |
+| Step 2, **Marges** = *Deux côtés* or *Chaque côté* | The margin boxes never appear, so margins can’t be typed | A saved entry keeps its stored margins. There is no exact workaround for a new entry |
+
+Both come from the field-hiding script (`_shape_script.html`). Remove these notes once it is fixed.
 
 ## 3. Seed reference figures
 
@@ -114,7 +140,7 @@ Saved entry: **Feuille Fer Blanc Nu Corps 3 pieces Ø52**. Product `FP-52-73`.
 
 **Step 3, Vérification:** result `match` with `D02110111` in both modes; **Utiliser cette entrée**.
 
-**Step 4, Quantité:** 100 000, unit *boîtes*, reject allowance left empty (product default: 0.0125). **Confirmer et calculer.**
+**Step 4, Quantité:** 100 000, unit **Boîtes**, reject allowance left empty (product default: 0.0125). **Confirmer et calculer.**
 
 **Technique results** (strategy `FLAN_GUILLOTINE`, status `drawing-validated`)
 
@@ -159,12 +185,12 @@ Saved entry: **Feuille Fer Blanc Nu Corps 3 pieces Ø52**. Product `FP-52-73`.
 
 | Summary line | Technique | Simplifié |
 |---|---|---|
-| Matière | Fer Blanc Nu B 0,15x926mm — Bobine | Fer Blanc Nu B 0,15x926mm — Bobine |
 | Code PSF | D02110111 | D02110111 |
 | Désignation | Feuille Fer Blanc Nu Corps 3 pieces Ø52 | Feuille Fer Blanc Nu Corps 3 pieces Ø52 |
-| Quantité | 100000 | 100000 |
-| Pièces par feuille | 72 | 72 |
-| Feuilles | 1407 | 1407 |
+| Matière et forme | Fer Blanc Nu B 0,15x926mm — Bobine | Fer Blanc Nu B 0,15x926mm — Bobine |
+| Quantité | 100000 boîtes | 100000 boîtes |
+| Pièces par feuille (Simplifié: Nbre flan ou coupe / feuille) | 72 | 72 |
+| Feuilles requises | 1407 | 1407 |
 
 **Steps 6 to 9** (orders `CJ-2026-0001` Technique, `CJ-2026-0002` Simplifié):
 
@@ -213,7 +239,7 @@ Saved entry: **Feuille Fer Blanc Nu Corps 3 pieces Ø65**. Product `FP-65-29`.
 
 **Step 3, Vérification:** result `match` with `D01110211` in both modes; **Utiliser cette entrée**.
 
-**Step 4, Quantité:** 100 000, unit *boîtes*, reject allowance left empty (product default: 0.0125). **Confirmer et calculer.**
+**Step 4, Quantité:** 100 000, unit **Boîtes**, reject allowance left empty (product default: 0.0125). **Confirmer et calculer.**
 
 **Technique results** (strategy `FLAN_GUILLOTINE`, status `drawing-validated`)
 
@@ -258,12 +284,12 @@ Saved entry: **Feuille Fer Blanc Nu Corps 3 pieces Ø65**. Product `FP-65-29`.
 
 | Summary line | Technique | Simplifié |
 |---|---|---|
-| Matière | Fer Blanc Nu B 0,15x854mm — Bobine | Fer Blanc Nu B 0,15x854mm — Bobine |
 | Code PSF | D01110211 | D01110211 |
 | Désignation | Feuille Fer Blanc Nu Corps 3 pieces Ø65 | Feuille Fer Blanc Nu Corps 3 pieces Ø65 |
-| Quantité | 100000 | 100000 |
-| Pièces par feuille | 52 | 104 |
-| Feuilles | 974 | 974 |
+| Matière et forme | Fer Blanc Nu B 0,15x854mm — Bobine | Fer Blanc Nu B 0,15x854mm — Bobine |
+| Quantité | 100000 boîtes | 100000 boîtes |
+| Pièces par feuille (Simplifié: Nbre flan ou coupe / feuille) | 52 | 104 |
+| Feuilles requises | 974 | 974 |
 
 **Steps 6 to 9** (orders `CJ-2026-0003` Technique, `CJ-2026-0004` Simplifié):
 
@@ -312,7 +338,7 @@ Saved entry: **Feuille Fer Blanc Nu Corps 3 pieces Ø73/1/70**. Product `FP-73-1
 
 **Step 3, Vérification:** result `match` with `D05110311` in both modes; **Utiliser cette entrée**.
 
-**Step 4, Quantité:** 100 000, unit *boîtes*, reject allowance left empty (product default: 0.0125). **Confirmer et calculer.**
+**Step 4, Quantité:** 100 000, unit **Boîtes**, reject allowance left empty (product default: 0.0125). **Confirmer et calculer.**
 
 **Technique results** (strategy `FLAN_GUILLOTINE`, status `drawing-validated`)
 
@@ -357,12 +383,12 @@ Saved entry: **Feuille Fer Blanc Nu Corps 3 pieces Ø73/1/70**. Product `FP-73-1
 
 | Summary line | Technique | Simplifié |
 |---|---|---|
-| Matière | Fer Blanc Nu B 0,16x997mm — Bobine | Fer Blanc Nu B 0,16x997mm — Bobine |
 | Code PSF | D05110311 | D05110311 |
 | Désignation | Feuille Fer Blanc Nu Corps 3 pieces Ø73/1/70 | Feuille Fer Blanc Nu Corps 3 pieces Ø73/1/70 |
-| Quantité | 100000 | 100000 |
-| Pièces par feuille | 36 | 36 |
-| Feuilles | 2813 | 2813 |
+| Matière et forme | Fer Blanc Nu B 0,16x997mm — Bobine | Fer Blanc Nu B 0,16x997mm — Bobine |
+| Quantité | 100000 boîtes | 100000 boîtes |
+| Pièces par feuille (Simplifié: Nbre flan ou coupe / feuille) | 36 | 36 |
+| Feuilles requises | 2813 | 2813 |
 
 **Steps 6 to 9** (orders `CJ-2026-0005` Technique, `CJ-2026-0006` Simplifié):
 
@@ -411,7 +437,7 @@ Saved entry: **Feuille Fer Blanc Nu Corps 3 pieces Ø73/1/70**. Product `FP-73-1
 
 **Step 3, Vérification:** result `match` with `D04110411` in both modes; **Utiliser cette entrée**.
 
-**Step 4, Quantité:** 100 000, unit *boîtes*, reject allowance left empty (product default: 0.0125). **Confirmer et calculer.**
+**Step 4, Quantité:** 100 000, unit **Boîtes**, reject allowance left empty (product default: 0.0125). **Confirmer et calculer.**
 
 **Technique results** (strategy `FLAN_GUILLOTINE`, status `drawing-validated`)
 
@@ -456,12 +482,12 @@ Saved entry: **Feuille Fer Blanc Nu Corps 3 pieces Ø73/1/70**. Product `FP-73-1
 
 | Summary line | Technique | Simplifié |
 |---|---|---|
-| Matière | Fer Blanc Nu B 0,16x952mm — Bobine | Fer Blanc Nu B 0,16x952mm — Bobine |
 | Code PSF | D04110411 | D04110411 |
 | Désignation | Feuille Fer Blanc Nu Corps 3 pieces Ø73/1/70 | Feuille Fer Blanc Nu Corps 3 pieces Ø73/1/70 |
-| Quantité | 100000 | 100000 |
-| Pièces par feuille | 36 | 36 |
-| Feuilles | 2813 | 2813 |
+| Matière et forme | Fer Blanc Nu B 0,16x952mm — Bobine | Fer Blanc Nu B 0,16x952mm — Bobine |
+| Quantité | 100000 boîtes | 100000 boîtes |
+| Pièces par feuille (Simplifié: Nbre flan ou coupe / feuille) | 36 | 36 |
+| Feuilles requises | 2813 | 2813 |
 
 **Steps 6 to 9** (orders `CJ-2026-0007` Technique, `CJ-2026-0008` Simplifié):
 
@@ -510,7 +536,7 @@ Saved entry: **Feuille Fer Blanc Nu Corps 3 pièces Ø99 mm**. Product `FP-99-11
 
 **Step 3, Vérification:** result `match` with `D06110511` in both modes; **Utiliser cette entrée**.
 
-**Step 4, Quantité:** 100 000, unit *boîtes*, reject allowance left empty (product default: 0.0125). **Confirmer et calculer.**
+**Step 4, Quantité:** 100 000, unit **Boîtes**, reject allowance left empty (product default: 0.0125). **Confirmer et calculer.**
 
 **Technique results** (strategy `FLAN_GUILLOTINE`, status `drawing-validated`)
 
@@ -555,12 +581,12 @@ Saved entry: **Feuille Fer Blanc Nu Corps 3 pièces Ø99 mm**. Product `FP-99-11
 
 | Summary line | Technique | Simplifié |
 |---|---|---|
-| Matière | Fer Blanc Nu B 0,17x919mm — Bobine | Fer Blanc Nu B 0,17x919mm — Bobine |
 | Code PSF | D06110511 | D06110511 |
 | Désignation | Feuille Fer Blanc Nu Corps 3 pièces Ø99 mm | Feuille Fer Blanc Nu Corps 3 pièces Ø99 mm |
-| Quantité | 100000 | 100000 |
-| Pièces par feuille | 24 | 24 |
-| Feuilles | 4219 | 4219 |
+| Matière et forme | Fer Blanc Nu B 0,17x919mm — Bobine | Fer Blanc Nu B 0,17x919mm — Bobine |
+| Quantité | 100000 boîtes | 100000 boîtes |
+| Pièces par feuille (Simplifié: Nbre flan ou coupe / feuille) | 24 | 24 |
+| Feuilles requises | 4219 | 4219 |
 
 **Steps 6 to 9** (orders `CJ-2026-0009` Technique, `CJ-2026-0010` Simplifié):
 
@@ -593,7 +619,7 @@ Saved entry: **Feuille Fer Blanc Nu Corps 2 pieces DRD Ø83**. Product `DP-DRD-8
 
 **Step 1, Matière:** choose *Fer Blanc Nu B 0,17x940mm*.
 
-**Step 2, Dimensions** (values typed):
+**Step 2, Dimensions** (values typed). Type **Hauteur boîte** first, while **Type de pièce** is still *Corps 3 pièces*, then choose *DRD*:
 
 | Field (Technique) | Field (Simplifié) | Technique value | Simplifié value |
 |---|---|---|---|
@@ -601,13 +627,13 @@ Saved entry: **Feuille Fer Blanc Nu Corps 2 pieces DRD Ø83**. Product `DP-DRD-8
 | Diamètre | Diamètre | 83.000 | 83.000 |
 | Hauteur boîte | Hauteur boîte | 37.500 | 37.500 |
 | Longueur de feuille | Longueur (feuille) | 909.600 | 909.600 |
-| Profil | Profil | Festonnée | Festonnée |
+| Profil | Profil | Zig-zag | Zig-zag |
 | Marges | Marges latérales | Aucune | Aucune |
 | Diamètre du flan | Coupe circulaire : Diamètre | 150.000 | 150.000 |
 
 **Step 3, Vérification:** result `match` with `D04110411` in both modes; **Utiliser cette entrée**.
 
-**Step 4, Quantité:** 100 000, unit *boîtes*, reject allowance left empty (product default: 0). **Confirmer et calculer.**
+**Step 4, Quantité:** 100 000, unit **Boîtes**, reject allowance left empty (product default: 0). **Confirmer et calculer.**
 
 **Technique results** (strategy `STAGGERED_SCROLL`, status `drawing-validated`)
 
@@ -648,12 +674,12 @@ Saved entry: **Feuille Fer Blanc Nu Corps 2 pieces DRD Ø83**. Product `DP-DRD-8
 
 | Summary line | Technique | Simplifié |
 |---|---|---|
-| Matière | Fer Blanc Nu B 0,17x940mm — Bobine | Fer Blanc Nu B 0,17x940mm — Bobine |
 | Code PSF | D04110411 | D04110411 |
 | Désignation | Feuille Fer Blanc Nu Corps 2 pieces DRD Ø83 | Feuille Fer Blanc Nu Corps 2 pieces DRD Ø83 |
-| Quantité | 100000 | 100000 |
-| Pièces par feuille | 42 | 42 |
-| Feuilles | 2381 | 2381 |
+| Matière et forme | Fer Blanc Nu B 0,17x940mm — Bobine | Fer Blanc Nu B 0,17x940mm — Bobine |
+| Quantité | 100000 boîtes | 100000 boîtes |
+| Pièces par feuille (Simplifié: Nbre flan ou coupe / feuille) | 42 | 42 |
+| Feuilles requises | 2381 | 2381 |
 
 **Steps 6 to 9** (orders `CJ-2026-0011` Technique, `CJ-2026-0012` Simplifié):
 
@@ -684,7 +710,7 @@ Saved entry: **Feuille Fer Blanc Nu Corps 2 pieces DRD Ø65**. Product `DP-DRD-6
 
 **Step 1, Matière:** choose *Fer Blanc Nu B 0,16x832mm*.
 
-**Step 2, Dimensions** (values typed):
+**Step 2, Dimensions** (values typed). Type **Hauteur boîte** first, while **Type de pièce** is still *Corps 3 pièces*, then choose *DRD*:
 
 | Field (Technique) | Field (Simplifié) | Technique value | Simplifié value |
 |---|---|---|---|
@@ -692,13 +718,13 @@ Saved entry: **Feuille Fer Blanc Nu Corps 2 pieces DRD Ø65**. Product `DP-DRD-6
 | Diamètre | Diamètre | 65.000 | 65.000 |
 | Hauteur boîte | Hauteur boîte | 29.000 | 29.000 |
 | Longueur de feuille | Longueur (feuille) | 705.600 | 705.600 |
-| Profil | Profil | Festonnée | Festonnée |
+| Profil | Profil | Zig-zag | Zig-zag |
 | Marges | Marges latérales | Aucune | Aucune |
 | Diamètre du flan | Coupe circulaire : Diamètre | 116.000 | 116.000 |
 
 **Step 3, Vérification:** result `match` with `D06110511` in both modes; **Utiliser cette entrée**.
 
-**Step 4, Quantité:** 100 000, unit *boîtes*, reject allowance left empty (product default: 0). **Confirmer et calculer.**
+**Step 4, Quantité:** 100 000, unit **Boîtes**, reject allowance left empty (product default: 0). **Confirmer et calculer.**
 
 **Technique results** (strategy `STAGGERED_SCROLL`, status `drawing-validated`)
 
@@ -739,12 +765,12 @@ Saved entry: **Feuille Fer Blanc Nu Corps 2 pieces DRD Ø65**. Product `DP-DRD-6
 
 | Summary line | Technique | Simplifié |
 |---|---|---|
-| Matière | Fer Blanc Nu B 0,16x832mm — Bobine | Fer Blanc Nu B 0,16x832mm — Bobine |
 | Code PSF | D06110511 | D06110511 |
 | Désignation | Feuille Fer Blanc Nu Corps 2 pieces DRD Ø65 | Feuille Fer Blanc Nu Corps 2 pieces DRD Ø65 |
-| Quantité | 100000 | 100000 |
-| Pièces par feuille | 48 | 48 |
-| Feuilles | 2084 | 2084 |
+| Matière et forme | Fer Blanc Nu B 0,16x832mm — Bobine | Fer Blanc Nu B 0,16x832mm — Bobine |
+| Quantité | 100000 boîtes | 100000 boîtes |
+| Pièces par feuille (Simplifié: Nbre flan ou coupe / feuille) | 48 | 48 |
+| Feuilles requises | 2084 | 2084 |
 
 **Steps 6 to 9** (orders `CJ-2026-0013` Technique, `CJ-2026-0014` Simplifié):
 
@@ -784,13 +810,13 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle END Ø99 (401)**. Product `DP-END-9
 | Type de pièce | Type de pièce | END | END |
 | Diamètre | Diamètre | 99.000 | 99.000 |
 | Longueur de feuille | Longueur (feuille) | 935.000 | 935.000 |
-| Profil | Profil | Festonnée | Festonnée |
+| Profil | Profil | Zig-zag | Zig-zag |
 | Marges | Marges latérales | Aucune | Aucune |
 | Diamètre du flan | Coupe circulaire : Diamètre | 115.500 | 115.500 |
 
 **Step 3, Vérification:** result `match` with `D02110111` in both modes; **Utiliser cette entrée**.
 
-**Step 4, Quantité:** 100 000, unit *boîtes*, reject allowance left empty (product default: 0.0075). **Confirmer et calculer.**
+**Step 4, Quantité:** 100 000, unit **Boîtes**, reject allowance left empty (product default: 0.0075). **Confirmer et calculer.**
 
 **Technique results** (strategy `STAGGERED_SCROLL`, status `drawing-validated`)
 
@@ -830,12 +856,12 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle END Ø99 (401)**. Product `DP-END-9
 
 | Summary line | Technique | Simplifié |
 |---|---|---|
-| Matière | Fer ECCS Nu B 0,20x828mm — Bobine | Fer ECCS Nu B 0,20x828mm — Bobine |
 | Code PSF | D02110111 | D02110111 |
 | Désignation | Feuille Fer ECCS Nu Couvercle END Ø99 (401) | Feuille Fer ECCS Nu Couvercle END Ø99 (401) |
-| Quantité | 100000 | 100000 |
-| Pièces par feuille | 64 | 64 |
-| Feuilles | 1575 | 1575 |
+| Matière et forme | Fer ECCS Nu B 0,20x828mm — Bobine | Fer ECCS Nu B 0,20x828mm — Bobine |
+| Quantité | 100000 boîtes | 100000 boîtes |
+| Pièces par feuille (Simplifié: Nbre flan ou coupe / feuille) | 64 | 64 |
+| Feuilles requises | 1575 | 1575 |
 
 **Steps 6 to 9** (orders `CJ-2026-0015` Technique, `CJ-2026-0016` Simplifié):
 
@@ -873,13 +899,13 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle END Ø65 (211)**. Product `DP-END-6
 | Type de pièce | Type de pièce | END | END |
 | Diamètre | Diamètre | 65.000 | 65.000 |
 | Longueur de feuille | Longueur (feuille) | 981.200 | 981.200 |
-| Profil | Profil | Festonnée | Festonnée |
+| Profil | Profil | Zig-zag | Zig-zag |
 | Marges | Marges latérales | Aucune | Aucune |
 | Diamètre du flan | Coupe circulaire : Diamètre | 80.600 | 80.600 |
 
 **Step 3, Vérification:** result `match` with `D02110111` in both modes; **Utiliser cette entrée**.
 
-**Step 4, Quantité:** 100 000, unit *boîtes*, reject allowance left empty (product default: 0.0075). **Confirmer et calculer.**
+**Step 4, Quantité:** 100 000, unit **Boîtes**, reject allowance left empty (product default: 0.0075). **Confirmer et calculer.**
 
 **Technique results** (strategy `STAGGERED_SCROLL`, status `drawing-validated`)
 
@@ -919,12 +945,12 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle END Ø65 (211)**. Product `DP-END-6
 
 | Summary line | Technique | Simplifié |
 |---|---|---|
-| Matière | Fer ECCS Nu B 0,19x935mm — Bobine | Fer ECCS Nu B 0,19x935mm — Bobine |
 | Code PSF | D02110111 | D02110111 |
 | Désignation | Feuille Fer ECCS Nu Couvercle END Ø65 (211) | Feuille Fer ECCS Nu Couvercle END Ø65 (211) |
-| Quantité | 100000 | 100000 |
-| Pièces par feuille | 156 | 156 |
-| Feuilles | 646 | 646 |
+| Matière et forme | Fer ECCS Nu B 0,19x935mm — Bobine | Fer ECCS Nu B 0,19x935mm — Bobine |
+| Quantité | 100000 boîtes | 100000 boîtes |
+| Pièces par feuille (Simplifié: Nbre flan ou coupe / feuille) | 156 | 156 |
+| Feuilles requises | 646 | 646 |
 
 **Steps 6 to 9** (orders `CJ-2026-0017` Technique, `CJ-2026-0018` Simplifié):
 
@@ -962,13 +988,13 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle END Ø52 (202)**. Product `DP-END-5
 | Type de pièce | Type de pièce | END | END |
 | Diamètre | Diamètre | 52.000 | 52.000 |
 | Longueur de feuille | Longueur (feuille) | 955.400 | 955.400 |
-| Profil | Profil | Festonnée | Festonnée |
+| Profil | Profil | Zig-zag | Zig-zag |
 | Marges | Marges latérales | Aucune | Aucune |
 | Diamètre du flan | Coupe circulaire : Diamètre | 68.000 | 68.000 |
 
 **Step 3, Vérification:** result `match` with `D02110111` in both modes; **Utiliser cette entrée**.
 
-**Step 4, Quantité:** 100 000, unit *boîtes*, reject allowance left empty (product default: 0.0075). **Confirmer et calculer.**
+**Step 4, Quantité:** 100 000, unit **Boîtes**, reject allowance left empty (product default: 0.0075). **Confirmer et calculer.**
 
 **Technique results** (strategy `STAGGERED_SCROLL`, status `drawing-validated`)
 
@@ -1008,12 +1034,12 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle END Ø52 (202)**. Product `DP-END-5
 
 | Summary line | Technique | Simplifié |
 |---|---|---|
-| Matière | Fer ECCS Nu B 0,19x900mm — Bobine | Fer ECCS Nu B 0,19x900mm — Bobine |
 | Code PSF | D02110111 | D02110111 |
 | Désignation | Feuille Fer ECCS Nu Couvercle END Ø52 (202) | Feuille Fer ECCS Nu Couvercle END Ø52 (202) |
-| Quantité | 100000 | 100000 |
-| Pièces par feuille | 182 | 182 |
-| Feuilles | 554 | 554 |
+| Matière et forme | Fer ECCS Nu B 0,19x900mm — Bobine | Fer ECCS Nu B 0,19x900mm — Bobine |
+| Quantité | 100000 boîtes | 100000 boîtes |
+| Pièces par feuille (Simplifié: Nbre flan ou coupe / feuille) | 182 | 182 |
+| Feuilles requises | 554 | 554 |
 
 **Steps 6 to 9** (orders `CJ-2026-0019` Technique, `CJ-2026-0020` Simplifié):
 
@@ -1051,13 +1077,13 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle END Ø73 (300)**. Product `DP-END-7
 | Type de pièce | Type de pièce | END | END |
 | Diamètre | Diamètre | 73.000 | 73.000 |
 | Longueur de feuille | Longueur (feuille) | 899.000 | 899.000 |
-| Profil | Profil | Festonnée | Festonnée |
+| Profil | Profil | Zig-zag | Zig-zag |
 | Marges | Marges latérales | Aucune | Aucune |
 | Diamètre du flan | Coupe circulaire : Diamètre | 88.700 | 88.700 |
 
 **Step 3, Vérification:** result `match` with `D02110111` in both modes; **Utiliser cette entrée**.
 
-**Step 4, Quantité:** 100 000, unit *boîtes*, reject allowance left empty (product default: 0.01). **Confirmer et calculer.**
+**Step 4, Quantité:** 100 000, unit **Boîtes**, reject allowance left empty (product default: 0.01). **Confirmer et calculer.**
 
 **Technique results** (strategy `STAGGERED_SCROLL`, status `drawing-validated`)
 
@@ -1097,12 +1123,12 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle END Ø73 (300)**. Product `DP-END-7
 
 | Summary line | Technique | Simplifié |
 |---|---|---|
-| Matière | Fer ECCS Nu B 0,19x870mm — Bobine | Fer ECCS Nu B 0,19x870mm — Bobine |
 | Code PSF | D02110111 | D02110111 |
 | Désignation | Feuille Fer ECCS Nu Couvercle END Ø73 (300) | Feuille Fer ECCS Nu Couvercle END Ø73 (300) |
-| Quantité | 100000 | 100000 |
-| Pièces par feuille | 110 | 110 |
-| Feuilles | 919 | 919 |
+| Matière et forme | Fer ECCS Nu B 0,19x870mm — Bobine | Fer ECCS Nu B 0,19x870mm — Bobine |
+| Quantité | 100000 boîtes | 100000 boîtes |
+| Pièces par feuille (Simplifié: Nbre flan ou coupe / feuille) | 110 | 110 |
+| Feuilles requises | 919 | 919 |
 
 **Steps 6 to 9** (orders `CJ-2026-0021` Technique, `CJ-2026-0022` Simplifié):
 
@@ -1142,15 +1168,17 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle EOE Ø65 (211)**. Product `DP-EOE-6
 | Type de pièce | Type de pièce | EOE | EOE |
 | Diamètre | Diamètre | 65.000 | 65.000 |
 | Longueur de feuille | Longueur (feuille) | 1039.000 | 1039.000 |
-| Profil | Profil | Festonnée | Festonnée |
-| Marges | Marges latérales | each | each |
+| Profil | Profil | Zig-zag | Zig-zag |
+| Marges | Marges latérales | Chaque côté | Chaque côté |
 | Marge gauche | Marge gauche | 0.100 | 0.100 |
 | Marge droite | Marge droite | 0.099 | 0.099 |
 | Diamètre du flan | Coupe circulaire : Diamètre | 82.000 | 82.000 |
 
+The two margin boxes don’t appear on screen (see *Screen defects*). Choose *Chaque côté* and leave them: the saved entry matches and keeps its margins.
+
 **Step 3, Vérification:** result `match` with `D08112412` in both modes; **Utiliser cette entrée**.
 
-**Step 4, Quantité:** 100 000, unit *boîtes*, reject allowance left empty (product default: 0). **Confirmer et calculer.**
+**Step 4, Quantité:** 100 000, unit **Boîtes**, reject allowance left empty (product default: 0). **Confirmer et calculer.**
 
 **Technique results** (strategy `STAGGERED_SCROLL`, status `drawing-validated`)
 
@@ -1192,12 +1220,12 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle EOE Ø65 (211)**. Product `DP-EOE-6
 
 | Summary line | Technique | Simplifié |
 |---|---|---|
-| Matière | Fer ECCS Nu B 0,18x805mm — Bobine | Fer ECCS Nu B 0,18x805mm — Bobine |
 | Code PSF | D08112412 | D08112412 |
 | Désignation | Feuille Fer ECCS Nu Couvercle EOE Ø65 (211) | Feuille Fer ECCS Nu Couvercle EOE Ø65 (211) |
-| Quantité | 100000 | 100000 |
-| Pièces par feuille | 132 | 132 |
-| Feuilles | 758 | 758 |
+| Matière et forme | Fer ECCS Nu B 0,18x805mm — Bobine | Fer ECCS Nu B 0,18x805mm — Bobine |
+| Quantité | 100000 boîtes | 100000 boîtes |
+| Pièces par feuille (Simplifié: Nbre flan ou coupe / feuille) | 132 | 132 |
+| Feuilles requises | 758 | 758 |
 
 **Steps 6 to 9** (orders `CJ-2026-0023` Technique, `CJ-2026-0024` Simplifié):
 
@@ -1235,15 +1263,17 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle END Ø73 (214)**. Product `DP-EOE-7
 | Type de pièce | Type de pièce | EOE | EOE |
 | Diamètre | Diamètre | 70.000 | 70.000 |
 | Longueur de feuille | Longueur (feuille) | 1105.000 | 1105.000 |
-| Profil | Profil | Festonnée | Festonnée |
-| Marges | Marges latérales | each | each |
+| Profil | Profil | Zig-zag | Zig-zag |
+| Marges | Marges latérales | Chaque côté | Chaque côté |
 | Marge gauche | Marge gauche | 0.242 | 0.242 |
 | Marge droite | Marge droite | 0.241 | 0.241 |
 | Diamètre du flan | Coupe circulaire : Diamètre | 87.250 | 87.250 |
 
+The two margin boxes don’t appear on screen (see *Screen defects*). Choose *Chaque côté* and leave them: the saved entry matches and keeps its margins.
+
 **Step 3, Vérification:** result `match` with `D09112432` in both modes; **Utiliser cette entrée**.
 
-**Step 4, Quantité:** 100 000, unit *boîtes*, reject allowance left empty (product default: 0). **Confirmer et calculer.**
+**Step 4, Quantité:** 100 000, unit **Boîtes**, reject allowance left empty (product default: 0). **Confirmer et calculer.**
 
 **Technique results** (strategy `STAGGERED_SCROLL`, status `drawing-validated`)
 
@@ -1285,12 +1315,12 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle END Ø73 (214)**. Product `DP-EOE-7
 
 | Summary line | Technique | Simplifié |
 |---|---|---|
-| Matière | Fer ECCS Nu B 0,19x856mm — Bobine | Fer ECCS Nu B 0,19x856mm — Bobine |
 | Code PSF | D09112432 | D09112432 |
 | Désignation | Feuille Fer ECCS Nu Couvercle END Ø73 (214) | Feuille Fer ECCS Nu Couvercle END Ø73 (214) |
-| Quantité | 100000 | 100000 |
-| Pièces par feuille | 132 | 132 |
-| Feuilles | 758 | 758 |
+| Matière et forme | Fer ECCS Nu B 0,19x856mm — Bobine | Fer ECCS Nu B 0,19x856mm — Bobine |
+| Quantité | 100000 boîtes | 100000 boîtes |
+| Pièces par feuille (Simplifié: Nbre flan ou coupe / feuille) | 132 | 132 |
+| Feuilles requises | 758 | 758 |
 
 **Steps 6 to 9** (orders `CJ-2026-0025` Technique, `CJ-2026-0026` Simplifié):
 
@@ -1303,7 +1333,7 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle END Ø73 (214)**. Product `DP-EOE-7
 
 ## Part E. A new entry for each product type
 
-Each starts from a saved entry’s coil with changed dimensions, in Technique mode. In Simplifié the same values are typed under the labels of parts A to D.
+Each starts from a saved entry’s coil with changed dimensions, in Technique mode. The popup lists the typed values without trailing zeros. In Simplifié the same values are typed under the labels of parts A to D.
 
 ### E1. New Body entry
 
@@ -1333,18 +1363,16 @@ Each starts from a saved entry’s coil with changed dimensions, in Technique mo
 |---|---|
 | Matière première | Fer Blanc Nu B 0,16x952mm — Bobine |
 | Type de pièce | Corps 3 pièces |
-| Diamètre | 73.000 |
+| Diamètre | 73 |
 | Hauteur boîte | 90 |
-| Longueur de feuille | 926.000 |
+| Longueur de feuille | 926 |
 | Profil | Rectangulaire |
 | Marges | Aucune |
-| Marge gauche | 0.000 |
-| Marge droite | 0.000 |
 | Hw | 94.1 |
-| BBL | 229.970 |
+| BBL | 229.97 |
 | Boîtes par flan | 1 |
-| Réserve de soudure | 2.500 |
-| Recouvrement | 0.450 |
+| Réserve de soudure | 2.5 |
+| Recouvrement | 0.45 |
 
 Tick the box and retype: Hauteur boîte = 90, Hw = 94.1.
 
@@ -1403,13 +1431,15 @@ Order `CJ-2026-0027`, new entry `D04110311` (*Feuille Fer Blanc Nu Corps 3 piece
 
 **Matière:** *Fer Blanc Nu B 0,17x940mm*. **Changed against `D04110411`:** can_height = 40, blank_diameter = 155.
 
+Type **Hauteur boîte** while **Type de pièce** is still *Corps 3 pièces*, then choose *DRD* (see *Screen defects*).
+
 | Field | Typed |
 |---|---|
 | Type de pièce | DRD |
 | Diamètre | 83.000 |
 | Hauteur boîte | 40 |
 | Longueur de feuille | 909.600 |
-| Profil | Festonnée |
+| Profil | Zig-zag |
 | Marges | Aucune |
 | Diamètre du flan | 155 |
 
@@ -1423,16 +1453,12 @@ Order `CJ-2026-0027`, new entry `D04110311` (*Feuille Fer Blanc Nu Corps 3 piece
 |---|---|
 | Matière première | Fer Blanc Nu B 0,17x940mm — Bobine |
 | Type de pièce | DRD |
-| Diamètre | 83.000 |
+| Diamètre | 83 |
 | Hauteur boîte | 40 |
-| Longueur de feuille | 909.600 |
+| Longueur de feuille | 909.6 |
 | Profil | Zig-zag |
 | Marges | Aucune |
-| Marge gauche | 0.000 |
-| Marge droite | 0.000 |
-| Boîtes par flan | 1 |
 | Diamètre du flan | 155 |
-| Réserve de soudure | 2.500 |
 
 Tick the box and retype: Hauteur boîte = 40, Diamètre du flan = 155.
 
@@ -1492,7 +1518,7 @@ Order `CJ-2026-0028`, new entry `D07122112` (*Feuille Fer Blanc Nu Corps 2 piece
 | Type de pièce | END |
 | Diamètre | 99.000 |
 | Longueur de feuille | 935.000 |
-| Profil | Festonnée |
+| Profil | Zig-zag |
 | Marges | Aucune |
 | Diamètre du flan | 120 |
 
@@ -1508,15 +1534,11 @@ This run used 120 mm. Blanks of 114 and 112 mm were refused by the engine at the
 |---|---|
 | Matière première | Fer ECCS Nu B 0,20x828mm — Bobine |
 | Type de pièce | END |
-| Diamètre | 99.000 |
-| Longueur de feuille | 935.000 |
+| Diamètre | 99 |
+| Longueur de feuille | 935 |
 | Profil | Zig-zag |
 | Marges | Aucune |
-| Marge gauche | 0.000 |
-| Marge droite | 0.000 |
-| Boîtes par flan | 1 |
 | Diamètre du flan | 120 |
-| Réserve de soudure | 2.500 |
 
 Tick the box and retype: Diamètre du flan = 120.
 
@@ -1570,15 +1592,15 @@ Order `CJ-2026-0029`, new entry `D12223312` (*Feuille Fer ECCS Nu Couvercle END 
 
 **Matière:** *Fer ECCS Nu B 0,18x805mm*. **Changed against `D08112412`:** blank_diameter = 84.
 
+**Margins can’t be typed in the browser** (see *Screen defects*), so this run chooses *Aucune*. With the margins 0.100 and 0.099 of the earlier form-level run, utilisation was 79.53 % and sheet mass 492.700 kg.
+
 | Field | Typed |
 |---|---|
 | Type de pièce | EOE |
 | Diamètre | 65.000 |
 | Longueur de feuille | 1039.000 |
-| Profil | Festonnée |
-| Marges | each |
-| Marge gauche | 0.100 |
-| Marge droite | 0.099 |
+| Profil | Zig-zag |
+| Marges | Aucune |
 | Diamètre du flan | 84 |
 
 **Vérification:** result `close`; closest entry `D08112412`. **Garder comme nouvelle entrée.**
@@ -1591,15 +1613,11 @@ Order `CJ-2026-0029`, new entry `D12223312` (*Feuille Fer ECCS Nu Couvercle END 
 |---|---|
 | Matière première | Fer ECCS Nu B 0,18x805mm — Bobine |
 | Type de pièce | EOE |
-| Diamètre | 65.000 |
-| Longueur de feuille | 1039.000 |
+| Diamètre | 65 |
+| Longueur de feuille | 1039 |
 | Profil | Zig-zag |
-| Marges | Chaque côté |
-| Marge gauche | 0.100 |
-| Marge droite | 0.099 |
-| Boîtes par flan | 1 |
+| Marges | Aucune |
 | Diamètre du flan | 84 |
-| Réserve de soudure | 2.500 |
 
 Tick the box and retype: Diamètre du flan = 84.
 
@@ -1610,36 +1628,34 @@ Order `CJ-2026-0030`, new entry `D15224112` (*Feuille Fer ECCS Nu Couvercle EOE 
 | Figure | Value |
 |---|---|
 | Pieces per sheet (flans or discs) | 120 |
-| Utilization (%) | 79.53 |
+| Utilization (%) | 79.51 |
 | Columns | 12 |
 | Rows | 10 |
 | Pitch x (mm) | 85.000 |
 | Pitch y (mm) | 73.612 |
 | Sheets required | 417 |
 | Surplus pieces | 40 |
-| Total sheet mass (kg) | 492.700 |
-| Sheet area (mm²) | 836188.239 |
+| Total sheet mass (kg) | 492.821 |
+| Sheet area (mm²) | 836395 |
 | Product area (mm²) | 665012.333 |
-| Skeleton (mm²) | 85831.692 |
-| Edge trim (mm²) | 85344.214 |
+| Skeleton (mm²) | 85832 |
+| Edge trim (mm²) | 85551 |
 
 **Simplifié results** (screen wording, French number format)
 
 | Line | Value |
 |---|---|
 | Épaisseur | 0,18 |
-| Largeur (feuille) | 804,801 |
-| Largeur (bobine) | 805 |
-| Marges latérales | 0,1 + 0,099 |
+| Largeur (feuille) | 805 |
 | Longueur (feuille) | 1 039 |
 | Densité d’acier (kg/m³) | 7 850 |
-| Surface feuille (m²) | 0,836188 |
+| Surface feuille (m²) | 0,836395 |
 | Poids feuille (kg) | 1,182 |
 | Coupe circulaire : Diamètre | 84 |
 | Nbre flan ou coupe / feuille | 120 |
 | Feuilles requises | 417 |
-| Masse totale | 492,7 |
-| Matière utilisée | 79,53 |
+| Masse totale | 492,821 |
+| Matière utilisée | 79,51 |
 
 This sheet size has no published code, so **validate first, then calculate again**. Approving before that leaves release blocked (*Code PSF absent*).
 
@@ -1659,23 +1675,23 @@ This sheet size has no published code, so **validate first, then calculate again
 1. Planner submits.
 2. Methods rejects without a reason: refused, *Ce champ est obligatoire*.
 3. Methods rejects with a reason: back to *Draft*.
-4. Planner edits to 400,000 cans, reject allowance 0.0075, then **Calculer**: 2,584 sheets.
+4. Planner clicks **Modifier**, sets 400,000 cans, reject allowance 0.0075, then **Calculer**: 2,584 sheets.
 5. Submit, approve, release.
 
 ### S5. Revision after release (order `0005`)
-1. Planner starts a new revision with 450,000 cans: `rev 2`, *Draft*.
+1. Planner clicks **Nouvelle révision** with 450,000 cans: `rev 2`, *Draft*.
 2. **Calculer**: 2,907 sheets. Submit, approve, release.
 3. `rev 1` is now superseded and unchanged.
-4. Cancelling the order is refused: *Action impossible dans l’état actuel*.
+4. The order can no longer be cancelled: **Annuler le travail** is not offered.
 
 ### S6. Self-approval (`0006`, Ø99, 20,000 cans, 844 sheets)
 Methods creates and submits, then tries to approve: *Vous ne pouvez pas approuver votre propre envoi*. The Administrator approves.
 
 ### S7. Direct approval (`0007`, 5,000 cans, 211 sheets)
-The planner cannot approve (*Votre rôle ne permet pas cette action*). The Administrator approves straight from *Calculated*; the skipped submission is recorded in their name.
+The planner has no **Approuver** button. The Administrator clicks **Approuver → Confirmer** straight from *Calculated*; the skipped submission is recorded in their name.
 
 ### S8. Cancellation (`0008`, 1,000 cans, 43 sheets)
-A calculated order cannot be cancelled directly. Edit its inputs (here 1,500 cans) to return it to *Draft*, then **Annuler le travail** with a reason: *Cancelled*.
+A calculated order has no **Annuler le travail** button. Click **Modifier** (here 1,500 cans) to return it to *Draft*, then **Annuler le travail** with a reason: *Cancelled*.
 
 ## 6. New data
 
@@ -1686,7 +1702,7 @@ A calculated order cannot be cancelled directly. Edit its inputs (here 1,500 can
 | S4–S5 | END Ø65 entry: blank 80.6, coil ECCS 0.19 × 935, scroll 981.2; quantities 500 000 → 400 000 (reject 0.0075) → 450 000 |
 | S6–S8 | Body Ø99 h110 entry (all fields in A5); quantities 20 000, 5 000, 1 000 → 1 500 |
 | S9 | Same as E1 |
-| S10, S13 coils | Bobine; Fer Blanc; TH550; width 900; thickness 0.16 (S10), 0.15 and 0.14 (S13); other material fields empty |
+| S10, S13 coils | Added with **+** on step 1; Bobine; Fer Blanc; TH550; width 900; thickness 0.16 (S10), 0.15 and 0.14 (S13); other material fields empty |
 | S10, S13 dimensions | As A4: Ø73, h101, sheet length 926, rectangular, Hw 105.1, BBL 229.97, 1 can per flan, band 2.5, overlap 0.45 |
 | S11 bundle | Fardeau; ECCS; TH435; 0.20 × 828 × 935; scroll depth 58; 1 000 sheets per bundle; declared 66 for END Ø99 |
 
@@ -1702,7 +1718,7 @@ A calculated order cannot be cancelled directly. Edit its inputs (here 1,500 can
 8. Methods validates the entry, then releases.
 
 ### S10. New raw material → `CJ-2026-0010`
-1. Planner registers coil 0.16 × 900, tinplate TH550: saved as **draft**.
+1. Planner opens **Nouvel ordre**, clicks **+** beside **Matière première** and adds a coil: tinplate TH550, 0.16 × 900. It is saved as **draft** and selected.
 2. Orders Ø73 h101 on it, keeping it as a new entry; retypes the sheet width. 32 per sheet, 317 sheets for 10,000 cans, 92.80 %, **no code yet**.
 3. Trial, submit, approve. Release: *Code PSF absent*.
 4. Methods validates the entry (code `D15110311`) and the material. Release is **still refused**, because the approved snapshot was made without a code.
@@ -1712,11 +1728,11 @@ A calculated order cannot be cancelled directly. Edit its inputs (here 1,500 can
 > **Tip:** when an order has no code, validate the entry and material first, then **Calculer** again, then run trial and submission (as in S13). This avoids the extra revision.
 
 ### S11. Bundle with a wrong declared count → `CJ-2026-0011`
-1. Methods registers a bundle: ECCS TH435, 0.20 × 828 × 935, scroll-edged (depth 58), 1,000 sheets per bundle, declared **66** for END Ø99. Then validates it.
-2. Planner orders the END Ø99 entry on that bundle, 100,000 cans: 64 per sheet, 1,575 sheets, 2 bundles.
+1. Methods adds a bundle with **+** beside **Matière première**: *Fardeau*, ECCS TH435, 0.20 × 828 × 935, *Zig-zag* (depth 58), 1,000 sheets per bundle, declared **66** for END Ø99. Then, under **Matières premières**, filters **Statut** on `brouillon`, opens the bundle and clicks **Valider**. The mismatch notice appears at once.
+2. Planner picks the bundle in **Nouvel ordre**, types END, Ø99, disc 115.5 and clicks **Utiliser cette entrée** (the history list doesn’t offer this entry on the bundle). 100,000 cans: 64 per sheet, 1,575 sheets, 2 bundles.
 3. Submit, approve. Release: *Nombre déclaré 66, calculé 64*.
 4. The unblock page compares 1,575 sheets (computed) with 1,527 (declared).
-5. Methods is refused. The Administrator unblocks with a reason: *Released*.
+5. Methods has no **Débloquer** button. The Administrator opens the order, clicks **Débloquer**, gives a reason and clicks **Lancer le plan**: *Released*.
 
 The bundle count page shows the same case before ordering:
 
@@ -1728,10 +1744,10 @@ The bundle count page shows the same case before ordering:
 In *Simplifié* the field reads *Nbre flan ou coupe / feuille déclaré*.
 
 ### S13. Code shift → `0012` to `0014`
-1. Register coil 0.15 × 900; order Ø73 h101, 8,000 cans (`0012`, 254 sheets). Validate the entry (code `D13110311`) and material, recalculate, trial, submit, approve, release.
+1. Add coil 0.15 × 900 with **+**; order Ø73 h101, 8,000 cans (`0012`, 254 sheets). Validate the entry (code `D13110311`) and material, recalculate, trial, submit, approve, release.
 2. Order the same entry again, 3,000 cans, and leave it *Calculated* (`0013`, 95 sheets).
-3. Register coil **0.14** × 900 and order it (`0014`).
-4. Methods validates that entry. The screen announces dimension code **13 → 14** and the code change `D13110311` → `D14110311`. Confirm.
+3. Add coil **0.14** × 900 with **+** and order it (`0014`).
+4. Methods validates that entry. The screen announces dimension code **13 → 14** and the code change `D13110311` → `D14110311`. Click **Confirmer la validation**.
 5. Both older orders show a former-code notice:
 
 | Order | State | Choices | Effect of updating |
@@ -1744,10 +1760,12 @@ The new 0.14 entry takes `D13110311`. Order `0014` still has no code until recal
 ## 7. Other paths and checks
 
 ### S12. Role refusals
-- Viewer opening **Nouvel ordre**: access refused.
-- Operator calculating an order: *Votre rôle ne permet pas cette action*.
+- Viewer: **Nouvel ordre** is not in the menu.
+- Operator: the order page has no **Calculer** button.
 
 ### S14. Typed dimensions (**Saisir les dimensions**)
+Start from **Saisir directement les dimensions** (step 1) or **Saisir les dimensions** (**Entrées enregistrées**).
+
 - 0.16 × 952 × 926: the article exists, so it goes straight to the code check.
 - 0.18 × 952 × 926: no article, so it offers to add one as a coil or a bundle, with the values filled in.
 
@@ -1756,6 +1774,22 @@ Plan print, summary print, CSV, comparison print, audit trail (print and JSON), 
 
 ### S16. Simplified new-entry popup
 Same popup as S9 with workbook labels: *Longueur (feuille)*, *Marges latérales*, *Dimension flan : Longueur / Largeur*, *Largeur de soudure*, *Recouvrement de soudure*.
+
+### S17. Value lists, + and gear
+
+1. Methods opens **Matières premières → Nouvelle matière** and clicks **+** beside **Type d’acier**.
+2. **Chiffre PSF** `1`, **Libellé** `Acier d’essai`: refused, *Saisissez un chiffre de 3 à 9*.
+3. Change the digit to `3` and click **Ajouter**: the new value is selected.
+4. Click the gear: **Natures d’acier** opens in a new tab. **Archiver** the trial value.
+5. The same lists are under **Référentiel → Listes de valeurs** (Methods and Administrator).
+
+### S18. Sort and filter (**Entrées enregistrées**, seed data)
+
+| Typed under a header | Result on the 13 saved entries |
+|---|---|
+| Désignation: `PIECES` | 7 rows: capitals and the missing accent don’t matter |
+| Hauteur: `37.5` | DRD Ø83, shown as 37,5 |
+| Click **Ø** three times | Ø52 first, then Ø99 first, then the original order |
 
 ### Administrator’s “À traiter”
 At the end of this run: 1 draft material and 35 points to validate.
