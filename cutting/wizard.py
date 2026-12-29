@@ -130,6 +130,14 @@ class DimensionsForm(BootstrapMixin, forms.Form):
         data = super().clean() or {}
         if self.errors:
             return data
+        if "margin_mode" in self.fields:  # a hidden box may still hold a value
+            mode = data.get("margin_mode") or Sheet.MarginMode.NONE
+            if mode != Sheet.MarginMode.PERCENT:
+                data["margin_percent"] = None
+            if mode not in (Sheet.MarginMode.BOTH, Sheet.MarginMode.EACH):
+                data["margin_left"] = data["margin_right"] = None
+            elif mode == Sheet.MarginMode.BOTH:
+                data["margin_right"] = data["margin_left"]
         values = {k: v for k, v in data.items() if v not in (None, "")}
         values.setdefault("cans_per_blank", CANS_PER_BLANK)
         values.setdefault("reserve_band", RESERVE_BAND)

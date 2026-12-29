@@ -1,8 +1,10 @@
 <script>
-(function(){var f=document.getElementById("dimensions"),body=["can_height","flan_height","flan_length","cans_per_blank","reserve_band","overlap"];
+(function(){var f=document.getElementById("dimensions"),body=["flan_height","flan_length","cans_per_blank","reserve_band","overlap"];
 function show(n,on){var e=f.querySelector('[data-name="'+n+'"]');if(e)e.hidden=!on}
+var left=f.querySelector('[data-name="margin_left"] label'),text=left&&left.textContent;
 function sync(){var p=f.elements.part.value,m=f.elements.margin_mode?f.elements.margin_mode.value:"";
-body.forEach(function(n){show(n,p==="body")});show("blank_diameter",p!=="body");
-show("margin_percent",m==="percent");show("margin_left",m==="manual");show("margin_right",m==="manual")}
+body.forEach(function(n){show(n,p==="body")});show("can_height",p==="body"||p==="drd");show("blank_diameter",p!=="body");
+show("margin_percent",m==="percent");show("margin_left",m==="both"||m==="each");show("margin_right",m==="each");
+if(left)left.textContent=m==="both"?"Marge de chaque côté (mm)":text}
 f.addEventListener("change",sync);sync()})();
 </script>

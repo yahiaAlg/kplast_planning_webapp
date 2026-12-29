@@ -69,15 +69,6 @@ The guided order (**Nouvel ordre**) has five steps: Matière, Dimensions, Vérif
 
 An action that the role or state doesn’t allow normally has no button. The quoted refusals for self-approval and blocked releases do appear on screen.
 
-### Screen defects found in the browser
-
-| Where | What happens | Workaround |
-|---|---|---|
-| Step 2 and **Saisir les dimensions**, type DRD | **Hauteur boîte** is hidden but required; the form comes back with no visible message | Type the height while **Type de pièce** is still *Corps 3 pièces*, then switch to *DRD*. A saved entry can also be ordered from **Entrées enregistrées** |
-| Step 2, **Marges** = *Deux côtés* or *Chaque côté* | The margin boxes never appear, so margins can’t be typed | A saved entry keeps its stored margins. There is no exact workaround for a new entry |
-
-Both come from the field-hiding script (`_shape_script.html`). Remove these notes once it is fixed.
-
 ## 3. Seed reference figures
 
 100,000 cans, each product’s default reject allowance. “Per sheet” is what each mode displays.
@@ -1174,8 +1165,6 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle EOE Ø65 (211)**. Product `DP-EOE-6
 | Marge droite | Marge droite | 0.099 | 0.099 |
 | Diamètre du flan | Coupe circulaire : Diamètre | 82.000 | 82.000 |
 
-The two margin boxes don’t appear on screen (see *Screen defects*). Choose *Chaque côté* and leave them: the saved entry matches and keeps its margins.
-
 **Step 3, Vérification:** result `match` with `D08112412` in both modes; **Utiliser cette entrée**.
 
 **Step 4, Quantité:** 100 000, unit **Boîtes**, reject allowance left empty (product default: 0). **Confirmer et calculer.**
@@ -1268,8 +1257,6 @@ Saved entry: **Feuille Fer ECCS Nu Couvercle END Ø73 (214)**. Product `DP-EOE-7
 | Marge gauche | Marge gauche | 0.242 | 0.242 |
 | Marge droite | Marge droite | 0.241 | 0.241 |
 | Diamètre du flan | Coupe circulaire : Diamètre | 87.250 | 87.250 |
-
-The two margin boxes don’t appear on screen (see *Screen defects*). Choose *Chaque côté* and leave them: the saved entry matches and keeps its margins.
 
 **Step 3, Vérification:** result `match` with `D09112432` in both modes; **Utiliser cette entrée**.
 
@@ -1431,8 +1418,6 @@ Order `CJ-2026-0027`, new entry `D04110311` (*Feuille Fer Blanc Nu Corps 3 piece
 
 **Matière:** *Fer Blanc Nu B 0,17x940mm*. **Changed against `D04110411`:** can_height = 40, blank_diameter = 155.
 
-Type **Hauteur boîte** while **Type de pièce** is still *Corps 3 pièces*, then choose *DRD* (see *Screen defects*).
-
 | Field | Typed |
 |---|---|
 | Type de pièce | DRD |
@@ -1592,7 +1577,7 @@ Order `CJ-2026-0029`, new entry `D12223312` (*Feuille Fer ECCS Nu Couvercle END 
 
 **Matière:** *Fer ECCS Nu B 0,18x805mm*. **Changed against `D08112412`:** blank_diameter = 84.
 
-**Margins can’t be typed in the browser** (see *Screen defects*), so this run chooses *Aucune*. With the margins 0.100 and 0.099 of the earlier form-level run, utilisation was 79.53 % and sheet mass 492.700 kg.
+This run chooses *Aucune*. With the margins 0.100 and 0.099 of the earlier form-level run, utilisation was 79.53 % and sheet mass 492.700 kg.
 
 | Field | Typed |
 |---|---|

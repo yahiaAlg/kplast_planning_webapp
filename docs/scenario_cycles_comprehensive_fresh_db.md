@@ -76,15 +76,6 @@ The guided order (**Nouvel ordre**) has five steps: Matière, Dimensions, Vérif
 
 An action that the role or state doesn’t allow normally has no button. The quoted refusals for self-approval and blocked releases do appear on screen.
 
-### Screen defects found in the browser
-
-| Where | What happens | Workaround |
-|---|---|---|
-| Step 2 and **Saisir les dimensions**, type DRD | **Hauteur boîte** is hidden but required; the form comes back with no visible message | Type the height while **Type de pièce** is still *Corps 3 pièces*, then switch to *DRD*. A saved entry can also be ordered from **Entrées enregistrées** |
-| Step 2, **Marges** = *Deux côtés* or *Chaque côté* | The margin boxes never appear, so margins can’t be typed | A saved entry keeps its stored margins. There is no exact workaround for a new entry |
-
-Both come from the field-hiding script (`_shape_script.html`). Remove these notes once it is fixed.
-
 ## 3. Seed reference figures
 
 100,000 cans, each product’s default reject allowance. “Per sheet” is what each mode displays.
