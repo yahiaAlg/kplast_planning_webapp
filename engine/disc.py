@@ -47,7 +47,12 @@ class StaggeredScroll(_DiscStrategy):
         require(height=h, mean_width=ws)
         py = SQRT3 / TWO * px
         depth = params.scroll_depth or sheet.scroll_depth or px / TWO
-        cols = params.columns if params.columns is not None else fit(ws - TWO * ms - d, px)
+        # The shifted rows start at px/2, their edge at the scroll depth. A blank whose half
+        # pitch is shorter than the depth would cross that edge: move every row right by the
+        # difference. Layouts that already keep the edge clearance are left where they were.
+        clearance = params.min_edge_clearance or ZERO
+        offset = depth - px / TWO if ms + px / TWO - depth < clearance else ZERO
+        cols = params.columns if params.columns is not None else fit(ws - TWO * ms - d - offset, px)
         rows = params.rows if params.rows is not None else fit(h - TWO * mt - d, py)
         if cols < 1 or rows < 1:
             raise EngineError("E-GEOM-OUT", "No blank fits on this sheet")
@@ -57,7 +62,7 @@ class StaggeredScroll(_DiscStrategy):
         for i in range(rows):
             y = mt + d / TWO + i * py
             shift = px / TWO if i % 2 == 0 else ZERO
-            discs += [Disc(i, k, ms + d / TWO + k * px + shift, y, d) for k in range(cols)]
+            discs += [Disc(i, k, offset + ms + d / TWO + k * px + shift, y, d) for k in range(cols)]
             x_left = depth if i % 2 == 0 else ZERO
             top = ZERO if i == 0 else y - flat / TWO
             bottom = h if i == rows - 1 else y + flat / TWO

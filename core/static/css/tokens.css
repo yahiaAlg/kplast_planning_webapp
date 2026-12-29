@@ -150,3 +150,5 @@ dialog.popup::backdrop{background:rgb(0 0 0/.55)}
 .sidebar summary{cursor:pointer;margin:12px 0 2px;padding:4px 12px;font-size:12px;font-weight:700;color:var(--text-muted)}
 [data-rail] .sidebar summary{height:1px;overflow:hidden;padding:0;margin:8px;background:var(--border);color:transparent}
 .table-responsive{position:relative}
+.plan-simple{touch-action:none;cursor:grab;overflow:hidden;height:clamp(360px,70vh,760px);user-select:none}
+.plan-simple.dragging{cursor:grabbing}.plan.plan-simple svg{height:100%;max-height:none}

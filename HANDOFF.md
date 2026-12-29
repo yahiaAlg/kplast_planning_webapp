@@ -988,3 +988,8 @@ PostgreSQL. No migration.
   It reverses the spec's V-list, TC-67 and TC-85 seed figures. END Ø52 is 13 x 14 = 182 (Ø68).
   Not applied: V-42 (END Ø65 length 82 mm fits no blank; 981.2 kept).
   Seed only: a database already loaded keeps its old figures.
+- Fixed: STAGGERED_SCROLL refused a blank smaller than the scroll pitch (END 99: 114 mm), because
+  the shifted rows crossed the scroll depth. All rows now move right by the difference; accepted
+  layouts are unchanged. **Open:** the scroll outline is drawn from the blank's pitch, not from the
+  sheet's real teeth, so any other blank on a scroll sheet needs checking on the drawing.
+- Simplified drawing: zoom, pan and hover popovers (`core/static/js/simple.js`); checked in Chromium on a body plan.
