@@ -57,3 +57,16 @@ PostgreSQL 15+, then:
     python manage.py migrate
     python manage.py seed_data
     python manage.py createsuperuser
+
+## Update 3.4: value lists, quick add, table sort and filter (client request, 29/12/2026)
+Model: the client's K-PLAST screenshots (+ and gear beside selects, "Listes de valeurs", sort and
+per-column filters).
+- [x] Q1. Value lists: Natures d'acier, Profils, Sens de laminage (model, migration, seed)
+- [x] Q2. List pages for them ("Listes de valeurs"): add, edit, archive, restore, usage count
+- [x] Q3. Quick-add popup (+) and gear beside every select that holds user data
+- [x] T1. Sort and per-column filter on tables inside pages (browser side)
+- [x] T2. Same on paginated lists (server side, across all pages)
+- [x] V. Tests, type check, browser check, package
+
+Not concerned: fixed program lists (status, strategy, geometry, role, validation), print pages,
+the compatibility matrix, label/value result tables.

@@ -57,8 +57,9 @@ from engine import match, psf
 from engine.balance import count_check, quantities
 from engine.defaults import CANS_PER_BLANK, RESERVE_BAND, WELD_OVERLAP
 from engine.numbers import ceil
+from refdata import lists
 from refdata.forms import MaterialFilterForm
-from refdata.models import Nature, PsfEntry, RawMaterial, Sheet
+from refdata.models import PsfEntry, RawMaterial, Sheet
 from refdata.specs import sheet_spec
 
 KEY = "wizard"
@@ -73,6 +74,7 @@ get_or_post = require_http_methods(["GET", "POST"])
 
 
 class MaterialForm(BootstrapMixin, forms.Form):
+    quick = True
     material = forms.ModelChoiceField(
         RawMaterial.objects.exclude(status=RawMaterial.Status.ARCHIVED),
         label=_("Matière première"))
@@ -153,12 +155,14 @@ def _required_length(label: Any) -> forms.DecimalField:
 class TypedForm(DimensionsForm):
     """Dimensions typed without choosing an article (FS §5.7). The sheet width is the usable
     one: no margins. `dimensioning.material` is not saved."""
-    nature = forms.ChoiceField(label=_("Type d'acier"), choices=Nature.choices)
+    quick = True
+    nature = forms.ChoiceField(label=_("Type d'acier"), choices=lists.nature_choices)
     thickness = _required_length(_("Épaisseur"))
     sheet_width = _required_length(_("Largeur de feuille"))
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, material=None, **kwargs)
+        self.fields["nature"].list_key = lists.NATURE  # type: ignore[attr-defined]
         for name in SHEET_FIELDS:
             if name.startswith("margin"):
                 del self.fields[name]
@@ -473,7 +477,7 @@ def _proposal(entry: PsfEntry) -> dict[str, Any]:
             (_("Famille"), code[0], _("Découpe"), False),
             (_("Dimension"), code[1:3], dimension.label if dimension else "",
              entry.proposed_dimension),
-            (_("Nature"), code[3], psf.NATURES.get(code[3], ""), False),
+            (_("Nature"), code[3], lists.psf_natures().get(code[3], ""), False),
             (_("Type"), code[4], psf.REF_TYPES.get(code[4], ""), False),
             (_("Coupe"), code[5:7], entry.product.cut_reference.label_fr, entry.proposed_cut),
             (_("Phase"), code[7], _("Découpe"), False),

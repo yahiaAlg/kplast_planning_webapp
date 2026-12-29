@@ -20,11 +20,11 @@ def mm(value: Decimal, places: int = 0) -> str:
 
 
 def designation(nature: str, supply_form: str, thickness: Decimal, width: Decimal,
-                sheet_length: Decimal | None = None) -> str:
+                sheet_length: Decimal | None = None, type_name: str | None = None) -> str:
     size = f"{mm(thickness, 2)}x{mm(width)}"
     if supply_form == "bundle" and sheet_length is not None:
         size += f"x{mm(sheet_length)}"
-    return f"{TYPES[nature]} Nu {FORMS[supply_form]} {size}mm"
+    return f"{type_name or TYPES[nature]} Nu {FORMS[supply_form]} {size}mm"
 
 
 @precise

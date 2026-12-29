@@ -4,6 +4,7 @@ from __future__ import annotations
 from engine.numbers import ZERO
 
 from typing import Any, Iterable
+from refdata import lists
 from refdata import workbook
 from refdata.models import CatalogueVersion, CuttingProduct, LayoutTemplate, RegisterItem, Sheet, SourceDocument
 from engine import psf
@@ -44,7 +45,8 @@ def published_catalogue() -> tuple[int | None, psf.Catalogue | None]:
         return None, None
     return version.number, psf.Catalogue(
         dimensions=dict(version.dimensioncodes.values_list("code", "label")),
-        cuts={c.cut: (c.ref_type, c.label_fr) for c in version.cutreferences.all()})
+        cuts={c.cut: (c.ref_type, c.label_fr) for c in version.cutreferences.all()},
+        natures=lists.psf_natures())
 
 
 def sheet_code(sheet: Sheet) -> psf.SheetCode:

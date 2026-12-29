@@ -11,6 +11,7 @@ from cutting.reports import _sheet_label, code_label, coil_figures
 from refdata import workbook
 from django.utils.translation import gettext as _
 
+from refdata import lists
 from engine import psf
 from engine.balance import STAGGERED, STEEL_DENSITY, split_shares
 from engine.numbers import PI, SQRT3
@@ -325,7 +326,7 @@ def _records(p: _Plan) -> dict[str, Card]:
         psf_card["table"] = {"head": [_("Segment"), _("Valeur"), _("Sens")], "rows": [
             {"cells": c} for c in (
                 [_("Famille"), code[0], _("Découpe")], [_("Dimension"), code[1:3], dimension],
-                [_("Nature"), code[3], psf.NATURES.get(code[3], "")],
+                [_("Nature"), code[3], lists.psf_natures().get(code[3], "")],
                 [_("Type"), code[4], psf.REF_TYPES.get(code[4], "")],
                 [_("Coupe"), code[5:7], cut], [_("Phase"), code[7], _("Découpe")],
                 [_("Exécution"), code[8], psf.EXECUTIONS.get(code[8], "")])]}

@@ -3,5 +3,5 @@
 {% block actions %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'refdata:product_csv' %}"><i class="bx bx-download" aria-hidden="true"></i> Exporter CSV</a>{% if can_edit %}<a class="btn btn-sm btn-primary" href="{% url 'refdata:product_create' %}"><i class="bx bx-plus" aria-hidden="true"></i> Nouveau produit</a>{% endif %}{% endblock %}
 {% block filters %}{% include "refdata/_field.html" with field=filter_form.geometry %}{% include "refdata/_field.html" with field=filter_form.status %}{% include "refdata/_field.html" with field=filter_form.version %}{% endblock %}
 {% block before %}{% endblock %}
-{% block head %}<th>Code</th><th>Géométrie</th><th>Rôle</th><th>Référence de coupe</th><th>Version</th><th>Statut</th>{% endblock %}
+{% block head %}<th data-col="code">Code</th><th data-col="geometry">Géométrie</th><th data-col="role">Rôle</th><th data-col="cut">Référence de coupe</th><th data-col="version">Version</th><th data-col="status">Statut</th>{% endblock %}
 {% block row %}<td><a href="{% url 'refdata:product_detail' o.pk %}">{{ o }}</a></td><td>{{ o.get_geometry_display }}</td><td>{{ o.get_role_display }}</td><td>{{ o.cut_reference }}</td><td>{{ o.version }}</td><td>{{ o.get_status_display }}</td>{% endblock %}

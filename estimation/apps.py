@@ -8,4 +8,5 @@ class EstimationConfig(AppConfig):
     name = "estimation"
 
     def ready(self) -> None:
-        from . import signals  # noqa: F401
+        from . import quick, signals  # noqa: F401
+        quick.register_all()

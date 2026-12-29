@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Any, Callable, TYPE_CHECKING, cast
 from django.db.models import QuerySet
 from django.forms import BaseModelForm
-from django.http import FileResponse, HttpRequest, HttpResponse
+from django.http import FileResponse, Http404, HttpRequest, HttpResponse
 if TYPE_CHECKING:
     from django_stubs_ext import StrOrPromise
 from django.contrib import messages
@@ -39,15 +39,16 @@ from core.http import paginate, redirect_back, require_capability, serve_upload
 from core.errors import ServiceError
 from core.permissions import can, is_admin
 from cutting.notices import material_notices
-from refdata import compatibility, services
+from core.tables import Columns, Shown
+from refdata import compatibility, lists, services
 from refdata.forms import (ArticleCodeImportForm, CanFormatForm, CatalogueFilterForm, CatalogueVersionForm,
                            CompatibilityForm,
                            CutReferenceForm, CuttingProductForm, DimensionCodeForm,
-                           FormatPartFormSet, LayoutTemplateForm, MaterialListFilterForm,
+                           FormatPartFormSet, LayoutTemplateForm, ListValueForm, MaterialListFilterForm,
                            PsfGenerateForm, PsfParseForm, RawMaterialForm, RegisterItemForm,
                            SheetForm, SourceDocumentForm)
 from refdata.models import (RESERVED_VERSION, CanFormat, CatalogueVersion, CutReference, CuttingProduct,
-                            DimensionCode, LayoutTemplate, RawMaterial, RegisterItem, Sheet,
+                            DimensionCode, LayoutTemplate, ListValue, RawMaterial, RegisterItem, Sheet,
                             SourceDocument)
 from refdata.resources import ArticleCodeResource
 from refdata.specs import browse_codes, published_catalogue, register_warnings
@@ -63,12 +64,54 @@ def _page(request: HttpRequest, template: str, context: dict[str, Any] | None = 
                   {"can_edit": can(request.user, "edit_reference"), **(context or {})})
 
 
-def _list(request: HttpRequest, template: str, queryset: QuerySet[Any], filtered: bool = True) -> HttpResponse:
+def _status(row: Any) -> str:
+    return str(row.get_status_display())
+
+
+def _versioned(**columns: Callable[[Any], Any]) -> Columns:
+    """The columns plus the version and status of a catalogue record."""
+    return {"version": lambda o: o.version, "status": _status, **columns}
+
+
+SHEET_COLUMNS = _versioned(
+    id=str, nature=lambda o: str(o.get_nature_display()), thickness=lambda o: o.thickness,
+    profile=lambda o: str(o.get_profile_display()),
+    dimension=lambda o: o.dimension_code.code if o.dimension_code else None)
+PRODUCT_COLUMNS = _versioned(
+    code=str, geometry=lambda o: str(o.get_geometry_display()),
+    role=lambda o: str(o.get_role_display()), cut=lambda o: str(o.cut_reference or ""))
+FORMAT_COLUMNS = _versioned(
+    name=lambda o: o.name, type=lambda o: str(o.get_type_display()), speed=lambda o: o.line_speed)
+TEMPLATE_COLUMNS = _versioned(
+    product=lambda o: str(o.product), sheet=lambda o: str(o.sheet),
+    strategy=lambda o: str(o.get_strategy_display()),
+    validation=lambda o: str(o.get_validation_display()),
+    drawing=lambda o: str(o.drawing or ""))
+DRAWING_COLUMNS: Columns = {
+    "number": lambda o: o.number, "title": lambda o: o.title, "revision": lambda o: o.revision,
+    "date": lambda o: o.date, "status": _status}
+REGISTER_COLUMNS: Columns = {
+    "ref": lambda o: o.ref, "source": lambda o: f"{o.source} {o.location}",
+    "origin": lambda o: f"{o.original} {o.conflicting}".strip(), "impact": lambda o: o.impact,
+    "applied": lambda o: f"{o.applied} {o.decision}".strip(),
+    "links": lambda o: " ".join(str(x) for x in [*o.sheets.all(), *o.products.all()]),
+    "status": _status}
+VERSION_COLUMNS: Columns = {
+    "number": lambda o: Shown(o.number, str(o)),
+    "published": lambda o: o.published_at if o.published_at else Shown(None, "Brouillon"),
+    "notes": lambda o: o.notes}
+MATERIAL_COLUMNS: Columns = {
+    "designation": lambda o: o.designation, "form": lambda o: str(o.get_supply_form_display()),
+    "grade": lambda o: o.grade, "code": lambda o: o.article_code, "status": _status}
+
+
+def _list(request: HttpRequest, template: str, queryset: QuerySet[Any], columns: Columns,
+          filtered: bool = True) -> HttpResponse:
     context = {}
     if filtered:
         context["filter_form"] = CatalogueFilterForm(request.GET or None)
         queryset = context["filter_form"].apply(queryset)
-    return _page(request, template, {**context, **paginate(request, queryset)})
+    return _page(request, template, {**context, **paginate(request, queryset, columns=columns)})
 
 
 def _edit(request: HttpRequest, form_class: type[BaseModelForm[Any]], title: StrOrPromise, done: Callable[[Any], HttpResponse], instance: Any = None, initial: dict[str, Any] | None = None) -> HttpResponse:
@@ -103,7 +146,8 @@ def version_list(request: HttpRequest) -> HttpResponse:
             messages.success(request, _("Version créée."))
             return redirect("refdata:version_detail", version.pk)
     return _page(request, "version_list", {
-        "form": form, **paginate(request, CatalogueVersion.objects.all())})
+        "form": form,
+        **paginate(request, CatalogueVersion.objects.all(), columns=VERSION_COLUMNS)})
 
 
 @login_required
@@ -190,7 +234,7 @@ def material_list(request: HttpRequest) -> HttpResponse:
     form = MaterialListFilterForm(request.GET or None)
     return _page(request, "material_list", {
         "filter_form": form, "can_register": can(request.user, "register_material"),
-        **paginate(request, form.apply(RawMaterial.objects.all()))})
+        **paginate(request, form.apply(RawMaterial.objects.all()), columns=MATERIAL_COLUMNS)})
 
 
 @login_required
@@ -292,7 +336,8 @@ def material_status(request: HttpRequest, pk: int) -> HttpResponse:
 @view_access
 @require_GET
 def sheet_list(request: HttpRequest) -> HttpResponse:
-    return _list(request, "sheet_list", Sheet.objects.select_related("dimension_code"))
+    return _list(request, "sheet_list", Sheet.objects.select_related(
+        "dimension_code", "profile_value"), SHEET_COLUMNS)
 
 
 @login_required
@@ -326,7 +371,8 @@ def sheet_edit(request: HttpRequest, pk: int) -> HttpResponse:
 @view_access
 @require_GET
 def product_list(request: HttpRequest) -> HttpResponse:
-    return _list(request, "product_list", CuttingProduct.objects.select_related("cut_reference"))
+    return _list(request, "product_list", CuttingProduct.objects.select_related(
+        "cut_reference"), PRODUCT_COLUMNS)
 
 
 @login_required
@@ -388,7 +434,8 @@ def _format(request: HttpRequest, title: StrOrPromise, instance: Any = None) -> 
 @view_access
 @require_GET
 def format_list(request: HttpRequest) -> HttpResponse:
-    return _list(request, "format_list", CanFormat.objects.order_by("name"))
+    return _list(request, "format_list", CanFormat.objects.order_by("name"),
+                 FORMAT_COLUMNS)
 
 
 @login_required
@@ -420,7 +467,8 @@ def format_edit(request: HttpRequest, pk: int) -> HttpResponse:
 @view_access
 @require_GET
 def drawing_list(request: HttpRequest) -> HttpResponse:
-    return _list(request, "drawing_list", SourceDocument.objects.order_by("number", "revision"))
+    return _list(request, "drawing_list", SourceDocument.objects.order_by("number", "revision"),
+                 DRAWING_COLUMNS)
 
 
 @login_required
@@ -468,7 +516,8 @@ def drawing_preview(request: HttpRequest, pk: int) -> FileResponse:
 @require_GET
 def template_list(request: HttpRequest) -> HttpResponse:
     return _list(request, "template_list", LayoutTemplate.objects.select_related(
-        "product", "sheet", "drawing").order_by("product__code", "sheet__internal_id", "pk"))
+        "product", "sheet", "drawing").order_by("product__code", "sheet__internal_id", "pk"),
+        TEMPLATE_COLUMNS)
 
 
 @login_required
@@ -507,6 +556,80 @@ def compatibility_matrix(request: HttpRequest) -> HttpResponse:
         "form": form, "sheets": sheets, "rows": compatibility.matrix(products, sheets)})
 
 
+# --- Value lists (update 3.4) ------------------------------------------------
+
+def _known(name: str) -> None:
+    if name not in lists.TITLES:
+        raise Http404
+
+
+@login_required
+@view_access
+@require_GET
+def list_index(request: HttpRequest) -> HttpResponse:
+    return _page(request, "list_index", {"lists": [
+        {"name": name, "title": title, "count": len(lists.BUILT_IN[name]) + len(lists.added(name))}
+        for name, title in lists.TITLES.items()]})
+
+
+@login_required
+@view_access
+@require_GET
+def list_values(request: HttpRequest, name: str) -> HttpResponse:
+    _known(name)
+    archived = request.GET.get("archived") == "1"
+    words = lists.BUILT_IN[name]
+    rows = [{"code": code, "label": label, "base": "", "order": "", "value": None,
+             "uses": ListValue(list=name, code=code).used_by() if name == lists.NATURE else None,
+             "archived": False} for code, label in words.items()]
+    for value in ListValue.objects.filter(list=name):
+        if value.archived and not archived:
+            continue
+        rows.append({"code": value.code, "label": value.label, "base": words.get(value.base, ""),
+                     "order": value.order, "value": value, "uses": value.used_by(),
+                     "archived": value.archived})
+    return _page(request, "list_values", {
+        "name": name, "title": lists.TITLES[name], "rows": rows, "archived": archived,
+        "nature": name == lists.NATURE})
+
+
+def _list_value(request: HttpRequest, name: str, instance: ListValue | None,
+                title: StrOrPromise) -> HttpResponse:
+    form = ListValueForm(request.POST or None, instance=instance, name=name)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, _("Enregistré."))
+        return redirect("refdata:list_values", name)
+    return _page(request, "form", {"form": form, "object": None, "title": title})
+
+
+@login_required
+@edit_access
+@get_or_post
+def list_value_create(request: HttpRequest, name: str) -> HttpResponse:
+    _known(name)
+    return _list_value(request, name, None, _("Nouvelle valeur"))
+
+
+@login_required
+@edit_access
+@get_or_post
+def list_value_edit(request: HttpRequest, pk: int) -> HttpResponse:
+    value = get_object_or_404(ListValue, pk=pk)
+    return _list_value(request, value.list, value, _("Modifier la valeur"))
+
+
+@login_required
+@edit_access
+@require_POST
+def list_value_status(request: HttpRequest, pk: int) -> HttpResponse:
+    value = get_object_or_404(ListValue, pk=pk)
+    value.archived = request.POST.get("action") == "archive"
+    value.save(update_fields=["archived", "updated_at"])
+    messages.success(request, _("Enregistré."))
+    return redirect("refdata:list_values", value.list)
+
+
 # --- Validation register and PSF ----------------------------------------------
 
 @login_required
@@ -514,7 +637,8 @@ def compatibility_matrix(request: HttpRequest) -> HttpResponse:
 @require_GET
 def register_list(request: HttpRequest) -> HttpResponse:
     return _list(request, "register_list",
-                 RegisterItem.objects.prefetch_related("sheets", "products"), filtered=False)
+                 RegisterItem.objects.prefetch_related("sheets", "products"), REGISTER_COLUMNS,
+                 filtered=False)
 
 
 @login_required

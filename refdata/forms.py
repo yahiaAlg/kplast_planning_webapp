@@ -20,9 +20,9 @@ from core.forms import BootstrapMixin
 from core.models import ReferenceModel
 from engine import psf
 from engine.registry import STRATEGIES
-from refdata import compatibility
+from refdata import compatibility, lists
 from refdata.models import (CanFormat, CatalogueVersion, Compatibility, CutReference, CuttingProduct,
-                            DimensionCode, FormatPart, LayoutTemplate, Nature, RawMaterial,
+                            DimensionCode, FormatPart, LayoutTemplate, ListValue, RawMaterial,
                             RegisterItem, Sheet, SourceDocument, Strategy)
 from refdata.services import MATERIAL_FIELDS, duplicates
 from refdata.specs import product_spec, sheet_spec
@@ -101,6 +101,13 @@ class CompatibilityForm(forms.Form):
 
 # --- Catalogue versions and PSF dictionary ----------------------------------
 
+def load_nature(form: Any) -> None:
+    if "nature" in form.fields:  # read-only admin page
+        current = form.instance.nature if getattr(form, "instance", None) else None
+        form.fields["nature"].choices = BLANK + lists.nature_choices(current)
+        form.fields["nature"].list_key = lists.NATURE
+
+
 class CatalogueVersionForm(BaseForm):
     """Publication is a separate action (FR-02), not a field."""
 
@@ -145,7 +152,66 @@ class SourceDocumentForm(BaseForm):
                 FileExtensionValidator(["pdf", "png", "jpg", "jpeg"]))
 
 
-class SheetForm(BaseForm):
+class ListField(forms.ChoiceField):
+    """Select of an editable list whose record field keeps the built-in `base` value. Added
+    values are posted as `v<pk>`; the option carries its base for the show/hide script."""
+
+    def __init__(self, name: str, **kwargs: Any) -> None:
+        self.list_key = name
+        self.values: dict[str, Any] = {}
+        super().__init__(choices=[], widget=_ShapeSelect, **kwargs)
+
+    def load(self, keep: Any = None, blank: bool = True) -> None:
+        self.values = {f"v{v.pk}": v for v in lists.added(self.list_key, keep)}
+        self.choices = (BLANK if blank else []) + [
+            *lists.BUILT_IN[self.list_key].items(),
+            *((key, v.label) for key, v in self.values.items())]
+        self.widget.bases = {**{k: k for k in lists.BUILT_IN[self.list_key]},
+                             **{k: v.base for k, v in self.values.items()}}
+
+
+class _ShapeSelect(forms.Select):
+    bases: dict[str, str] = {}
+
+    def create_option(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        option = super().create_option(*args, **kwargs)
+        if base := self.bases.get(str(option["value"])):
+            option["attrs"]["data-base"] = base
+        return option
+
+
+class ListFieldsMixin:
+    """`list_fields`: {form field: record foreign key holding the added value}."""
+    list_fields: dict[str, str] = {}
+
+    def load_lists(self) -> None:
+        form: Any = self
+        for name, link in self.list_fields.items():
+            if name not in form.fields:
+                continue
+            current = getattr(form.instance, f"{link}_id")
+            form.fields[name].load(current, blank=True)
+            if current:
+                form.initial[name] = f"v{current}"
+
+    def read_lists(self, data: dict[str, Any]) -> None:
+        """Puts the base in the record's own field and the added value beside it."""
+        form: Any = self
+        for name, link in self.list_fields.items():
+            if name not in data:
+                continue
+            value = form.fields[name].values.get(data[name])
+            if not form.fields[name].disabled:
+                setattr(form.instance, link, value)
+            if value:
+                data[name] = value.base
+
+
+class SheetForm(ListFieldsMixin, BaseForm):
+    list_fields = {"profile": "profile_value", "rolling_direction": "direction_value"}
+    nature = forms.ChoiceField(label=_("Nature"), choices=[])
+    profile = ListField("profile", label=_("Profil"))
+    rolling_direction = ListField("direction", label=_("Sens de laminage"), required=False)
     positive_fields = ("thickness", "width", "length", "height", "mean_width",
                        "bounding_width", "scroll_depth")
     RECT = ("width", "length")
@@ -161,10 +227,13 @@ class SheetForm(BaseForm):
         super().__init__(*args, **kwargs)
         self.offer("dimension_code", _catalogue_condition())
         self.offer("source_document", NOT_ARCHIVED)
+        load_nature(self)
+        self.load_lists()
 
     def clean(self) -> dict[str, Any]:
         unused: tuple[str, ...]
         data = super().clean() or self.cleaned_data
+        self.read_lists(data)
         profile = data.get("profile")
         if profile == Sheet.Profile.RECT:
             self.require_fields(self.RECT)
@@ -328,6 +397,48 @@ FormatPartFormSet = forms.inlineformset_factory(
     extra=3, max_num=3, validate_max=True)
 
 
+# --- Value lists (update 3.4) -------------------------------------------------
+
+class ListValueForm(BootstrapMixin, forms.ModelForm):
+    """One form per list. A used value keeps its code and calculation."""
+    base = forms.ChoiceField(label=_("Calculé comme"))
+
+    class Meta:
+        model = ListValue
+        fields = ["code", "label", "base", "order"]
+
+    def __init__(self, *args: Any, name: str, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.instance.list = self.name = name
+        self.fields["base"].choices = list(lists.BUILT_IN[name].items())  # type: ignore[attr-defined]
+        if name == lists.NATURE:
+            self.fields["code"].label = _("Chiffre PSF")
+            self.fields["code"].help_text = _("Un chiffre de 3 à 9, 4e position du code PSF.")
+            self.fields["base"].label = _("Taux, prix et ordre comme")
+        else:
+            self.fields["code"].help_text = _("10 caractères au plus.")
+            self.fields["base"].help_text = _("Forme ou sens réellement calculé.")
+        if self.instance.pk and self.instance.used_by():
+            self.fields["code"].disabled = self.fields["base"].disabled = True
+
+    def clean_code(self) -> str:
+        code = self.cleaned_data["code"].strip().lower()
+        if self.name == lists.NATURE and code not in set("3456789"):
+            raise forms.ValidationError(_("Saisissez un chiffre de 3 à 9."))
+        if code in lists.BUILT_IN[self.name] or ListValue.objects.filter(
+                list=self.name, code=code).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError(_("Ce code existe déjà."))
+        return code
+
+    def clean_label(self) -> str:
+        label = self.cleaned_data["label"].strip()
+        built_in = {str(v).casefold() for v in lists.BUILT_IN[self.name].values()}
+        if label.casefold() in built_in or ListValue.objects.filter(
+                list=self.name, label__iexact=label).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError(_("Ce libellé existe déjà."))
+        return label
+
+
 # --- Validation register (FR-14) ---------------------------------------------
 
 class RegisterItemForm(BaseForm):
@@ -343,8 +454,8 @@ class RegisterItemForm(BaseForm):
 
 class CatalogueFilterForm(BootstrapMixin, forms.Form):
     """Requirements §12: nature, geometry, status, version. Each list uses what applies."""
-    nature = forms.ChoiceField(label=_("Nature"), choices=BLANK + Nature.choices,
-                               required=False)
+    nature = forms.ChoiceField(label=_("Nature"), required=False,
+                               choices=lambda: BLANK + lists.nature_choices())
     geometry = forms.ChoiceField(label=_("Géométrie"), required=False,
                                  choices=BLANK + CuttingProduct.Geometry.choices)
     status = forms.ChoiceField(label=_("Statut"), required=False,
@@ -408,6 +519,7 @@ class ArticleCodeImportForm(BootstrapMixin, forms.Form):
 
 class _PsfTargetForm(BootstrapMixin, forms.Form):
     """Optional records the code is checked against."""
+    quick, quick_gear_only = True, True  # a query: nothing to create here
     sheet = forms.ModelChoiceField(Sheet.objects.select_related("dimension_code"),
                                    label=_("Feuille"), required=False)
     product = forms.ModelChoiceField(CuttingProduct.objects.select_related("cut_reference"),
@@ -424,7 +536,8 @@ class _PsfTargetForm(BootstrapMixin, forms.Form):
 class PsfGenerateForm(_PsfTargetForm):
     """Choices come from the published catalogue passed in (BR-03)."""
     dimension = forms.ChoiceField(label=_("Dimension"), required=False)
-    nature = forms.ChoiceField(label=_("Nature"), choices=list(psf.NATURES.items()))
+    nature = forms.ChoiceField(label=_("Nature"),
+                               choices=lambda: list(lists.psf_natures().items()))
     ref_type = forms.ChoiceField(label=_("Type"), choices=list(psf.REF_TYPES.items()))
     cut = forms.ChoiceField(label=_("Référence de coupe"))
     execution = forms.ChoiceField(label=_("Exécution"), choices=list(psf.EXECUTIONS.items()))
@@ -460,7 +573,7 @@ class MaterialFilterForm(BootstrapMixin, forms.Form):
     supply_form = forms.ChoiceField(label=_("Forme"), required=False,
                                     choices=[("", "—"), *RawMaterial.SupplyForm.choices])
     nature = forms.ChoiceField(label=_("Type d'acier"), required=False,
-                               choices=[("", "—"), *Nature.choices])
+                               choices=lambda: [("", "—"), *lists.nature_choices()])
     thickness = _filter_length(_("Épaisseur"))
     width = _filter_length(_("Largeur"))
 
@@ -484,7 +597,7 @@ class MaterialListFilterForm(MaterialFilterForm):
         return queryset
 
 
-class RawMaterialForm(BaseForm):
+class RawMaterialForm(ListFieldsMixin, BaseForm):
     """Fields follow the supply form: a coil drops the bundle fields. The designation is
     generated. An article with sheets keeps its steel and size. `duplicate` is the existing
     article to show before `confirm_duplicate` is accepted."""
@@ -492,8 +605,11 @@ class RawMaterialForm(BaseForm):
              "scroll_depth")
     IDENTITY = {"supply_form", "nature", "grade", "thickness", "width", "sheet_length"}
 
+    list_fields = {"profile": "profile_value"}
     confirm_duplicate = forms.BooleanField(label=_("Créer malgré un article identique"),
                                            required=False)
+    nature = forms.ChoiceField(label=_("Type d'acier"), choices=[])
+    profile = ListField("profile", label=_("Profil"), required=False)
 
     class Meta:
         model = RawMaterial
@@ -506,6 +622,8 @@ class RawMaterialForm(BaseForm):
         assert set(RawMaterialForm.Meta.fields) == MATERIAL_FIELDS
         self.duplicate: RawMaterial | None = None
         self.offer("declared_product", NOT_ARCHIVED)
+        load_nature(self)
+        self.load_lists()
         if self.instance.pk and self.instance.sheets.exists():
             for name in self.FIXED:
                 if name in self.fields:  # read-only admin page
@@ -513,7 +631,9 @@ class RawMaterialForm(BaseForm):
 
     def clean(self) -> dict[str, Any]:
         data = super().clean()
+        self.read_lists(data)
         if data.get("supply_form") == RawMaterial.SupplyForm.COIL:
+            self.instance.profile_value = None
             for name in RawMaterial.BUNDLE_FIELDS:
                 data[name] = "" if name == "profile" else None
         elif data.get("profile") == Sheet.Profile.RECT:

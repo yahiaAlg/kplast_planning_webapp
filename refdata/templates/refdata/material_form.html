@@ -1,7 +1,1 @@
 {% extends "refdata/form.html" %}
-{% block scripts %}{{ block.super }}<script>
-(function(){var s=document.querySelector('[name="supply_form"]');if(!s)return;
-var names=["sheet_length","profile","scroll_depth","sheets_per_bundle","declared_count","declared_product"];
-function sync(){names.forEach(function(n){var e=s.form.elements[n];if(e)e.closest(".col-md-6").hidden=s.value==="coil"})}
-s.addEventListener("change",sync);sync()})();
-</script>{% endblock %}

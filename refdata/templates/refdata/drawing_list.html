@@ -3,5 +3,5 @@
 {% block actions %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'refdata:template_list' %}">Gabarits</a>{% if can_edit %}<a class="btn btn-sm btn-primary" href="{% url 'refdata:drawing_create' %}"><i class="bx bx-plus" aria-hidden="true"></i> Nouveau plan</a>{% endif %}{% endblock %}
 {% block filters %}{% include "refdata/_field.html" with field=filter_form.status %}{% include "refdata/_field.html" with field=filter_form.version %}{% endblock %}
 {% block before %}{% endblock %}
-{% block head %}<th>Numéro</th><th>Titre</th><th>Révision</th><th>Date</th><th>Statut</th>{% endblock %}
+{% block head %}<th data-col="number">Numéro</th><th data-col="title">Titre</th><th data-col="revision">Révision</th><th data-col="date">Date</th><th data-col="status">Statut</th>{% endblock %}
 {% block row %}<td><a href="{% url 'refdata:drawing_detail' o.pk %}">{{ o.number }}</a></td><td>{{ o.title }}</td><td>{{ o.revision|default:"—" }}</td><td>{{ o.date|date:"d/m/Y"|default:"—" }}</td><td>{{ o.get_status_display }}</td>{% endblock %}

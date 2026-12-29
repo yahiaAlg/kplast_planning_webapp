@@ -1,26 +1,8 @@
 (function () {
   "use strict";
-  document.querySelectorAll("[data-unit]").forEach(function (i) {
-    var l = document.querySelector('label[for="' + i.id + '"]');
-    if (l) l.append(" (" + i.dataset.unit + ")");
-  });
-  document.querySelectorAll("form[data-confirm]").forEach(function (f) {
-    f.addEventListener("submit", function (e) { if (!confirm(f.dataset.confirm)) e.preventDefault(); });
-  });
-  // Show only the dimensions that apply to the chosen sheet profile or product geometry.
-  [["id_profile", {rect: ["width", "length"], scroll: ["height", "mean_width", "bounding_width", "scroll_depth"]}],
-   ["id_geometry", {rectangle: ["welding_height", "blank_length"], disc: ["blank_diameter"]}]].forEach(function (rule) {
-    var select = document.getElementById(rule[0]);
-    if (!select || !select.form || select.form.method !== "post") return;
-    function sync() {
-      Object.keys(rule[1]).forEach(function (key) {
-        rule[1][key].forEach(function (name) {
-          var input = document.getElementById("id_" + name);
-          if (input) input.closest(".col-md-6").hidden = !!select.value && select.value !== key;
-        });
-      });
-    }
-    select.addEventListener("change", sync); sync();
+  document.addEventListener("submit", function (e) {
+    var message = e.target.dataset.confirm;
+    if (message && !confirm(message)) e.preventDefault();
   });
   // Post only the changed matrix cells (stays under Django's field limit).
   var matrix = document.getElementById("compat-form");
@@ -78,6 +60,16 @@
     var roles = JSON.parse(rolesData.textContent);
     document.querySelectorAll('select[name$="-role"]').forEach(function (role) {
       var product = role.form.elements[role.name.replace(/role$/, "product")];
+      product.addEventListener("quick:added", function (e) {
+        e.preventDefault();
+        if (saved.has(product)) saved.get(product).push(e.detail.option);
+        fetch(location.href).then(function (r) { return r.text(); }).then(function (html) {
+          var found = new DOMParser().parseFromString(html, "text/html").getElementById("product-roles");
+          if (found) Object.assign(roles, JSON.parse(found.textContent));
+          update();
+          if (e.detail.chosen) product.value = e.detail.option.value;
+        });
+      });
       function update() {
         limit(product, role.value ? Object.keys(roles).filter(function (id) { return roles[id] === role.value; }) : null);
       }

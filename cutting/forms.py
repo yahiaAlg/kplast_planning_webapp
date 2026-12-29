@@ -98,6 +98,7 @@ class LockForm(BootstrapMixin, forms.Form):
 
 
 class _JobInputsForm(LockForm):
+    quick, quick_gear_only = True, True  # only templated pairs are offered
     product = forms.ModelChoiceField(CuttingProduct.objects.filter(ACTIVE), label=_("Produit"))
     sheet = forms.ModelChoiceField(Sheet.objects.filter(ACTIVE), label=_("Feuille"))
     strategy = forms.ChoiceField(label=_("Stratégie"), choices=BLANK + Strategy.choices)

@@ -41,6 +41,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from core.errors import ServiceError
 from core.http import paginate, require_capability
 from core.permissions import can
+from core.tables import Columns
 from cutting import entries, services
 from cutting.display import LABELS, is_simple
 from cutting.forms import CorrectionForm, EntryFilterForm, VariantForm
@@ -55,6 +56,20 @@ validate_access = require_capability("validate_entries")
 create_access = require_capability("create_jobs")
 
 
+def _size_of(entry: PsfEntry, name: str) -> Any:
+    value = getattr(entry.product, name, None)
+    return None if value is None else value.normalize()
+
+
+ENTRY_COLUMNS: Columns = {
+    "code": lambda o: " ".join([o.article_code or "Sans code", *(f.code for f in o.former_codes.all())]),
+    "designation": lambda o: o.designation,
+    "diameter": lambda o: _size_of(o, "diameter"), "height": lambda o: _size_of(o, "can_height"),
+    "material": lambda o: str(o.raw_material or ""),
+    "status": lambda o: str(o.get_status_display()),
+    "orders": lambda o: o.order_count, "used": lambda o: o.last_used_at}
+
+
 @login_required
 @view_access
 @require_GET
@@ -66,7 +81,7 @@ def entry_list(request: HttpRequest) -> HttpResponse:
         .annotate(order_count=Count("orders__revision__job", distinct=True))
         # Meta.ordering is ignored by a grouped query
         .order_by(F("last_used_at").desc(nulls_last=True), "designation", "pk"))
-    context = paginate(request, found)
+    context = paginate(request, found, columns=ENTRY_COLUMNS)
     q = getattr(form, "cleaned_data", {}).get("q", "").lower()
     for entry in context["page_obj"]:
         former = ""

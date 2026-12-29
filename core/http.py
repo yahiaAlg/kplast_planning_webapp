@@ -19,6 +19,7 @@ from django.utils.translation import gettext as _
 
 from core.errors import ServiceError
 from core.permissions import can
+from core.tables import Columns, arrange, filters
 
 
 def api_login_required(view: View) -> View:
@@ -69,12 +70,16 @@ def serve_upload(field_file: FieldFile) -> FileResponse:
     return response
 
 
-def paginate(request: HttpRequest, queryset: QuerySet[Any] | Sequence[Any], size: int = 50) -> dict[str, Any]:
-    """page_obj and query (current filters, for page links)."""
+def paginate(request: HttpRequest, queryset: QuerySet[Any] | Sequence[Any], size: int = 50,
+             columns: Columns | None = None) -> dict[str, Any]:
+    """page_obj, query (current filters, for page links) and column_filtered. `columns`
+    enables sort and per-column filter (`core.tables`)."""
     query = request.GET.copy()
     query.pop("page", None)
-    return {"page_obj": Paginator(queryset, size).get_page(request.GET.get("page")),
-            "query": query.urlencode()}
+    rows: Any = arrange(queryset, columns, request.GET) if columns else queryset
+    return {"page_obj": Paginator(rows, size).get_page(request.GET.get("page")),
+            "query": query.urlencode(),
+            "column_filtered": bool(columns and filters(request.GET, columns))}
 
 
 def request_data(request: HttpRequest) -> Mapping[str, Any] | None:

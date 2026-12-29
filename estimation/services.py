@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any, Callable, cast, Iterable, Mapping, TypeVar
 from django.contrib.auth.models import User
 from cutting.planning import Built
+from refdata import lists
 from refdata.models import CuttingProduct, FormatPart, Sheet
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -192,7 +193,7 @@ class _Run:
         common: dict[str, Any] = {"part": part.role, "part_kind": kind}
 
         scrap = _margin_scrap(sheet, sheets)  # bought with the coil (FS §17)
-        self.add(month, can_format, rules.NATURE_MATERIAL[sheet.nature],
+        self.add(month, can_format, rules.NATURE_MATERIAL[lists.base(lists.NATURE, sheet.nature)],
                  (needed["mass_kg"] + scrap) / 1000, part=part.role, sheets=sheets,
                  margin_scrap=scrap / 1000)
         area_m2 = sheets * sheet.area_mm2 / 1_000_000

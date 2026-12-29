@@ -12,6 +12,7 @@ from core.http import api_login_required, bad_body, request_data
 from core.permissions import require
 from engine import psf
 from engine.types import EngineError
+from refdata import lists
 from refdata.forms import PsfGenerateForm, PsfParseForm
 from refdata.specs import product_code, published_catalogue, register_warnings, sheet_code
 
@@ -77,6 +78,6 @@ def psf_parse(request: HttpRequest) -> JsonResponse:
         return JsonResponse(form.error_payload(), status=400)
     version, catalogue = published_catalogue()
     sheet, product, warnings = _targets(form.cleaned_data)
-    parsed = psf.parse(form.cleaned_data["code"], catalogue or psf.Catalogue({}, {}),
+    parsed = psf.parse(form.cleaned_data["code"], catalogue or psf.Catalogue({}, {}, lists.psf_natures()),
                        sheet, product)
     return _payload(version, parsed, warnings)

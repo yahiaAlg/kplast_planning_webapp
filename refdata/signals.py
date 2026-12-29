@@ -9,7 +9,7 @@ from django.utils.translation import gettext_lazy as _
 from core.audit import log_action
 from core.permissions import admin_acting
 from core.signals import register_audit, register_versioning
-from refdata.models import (CanFormat, CatalogueVersion, Compatibility, CutReference, CuttingProduct,
+from refdata.models import (ListValue, CanFormat, CatalogueVersion, Compatibility, CutReference, CuttingProduct,
                             DimensionCode, FormatPart, FormerCode, LayoutTemplate, LayoutVariant,
                             PsfEntry, RawMaterial, RegisterItem, Sheet, SourceDocument)
 
@@ -68,7 +68,7 @@ for through in (RegisterItem.sheets.through, RegisterItem.products.through):
 
 register_audit(CatalogueVersion, DimensionCode, CutReference, SourceDocument, Sheet,
                CuttingProduct, LayoutTemplate, CanFormat, FormatPart, RegisterItem, Compatibility,
-               RawMaterial, PsfEntry, FormerCode, LayoutVariant)
+               RawMaterial, PsfEntry, FormerCode, LayoutVariant, ListValue)
 for reference in (SourceDocument, Sheet, CuttingProduct, CanFormat, RawMaterial, PsfEntry):
     register_versioning(reference)
 register_versioning(LayoutTemplate, "product_id", "sheet_id", "strategy")

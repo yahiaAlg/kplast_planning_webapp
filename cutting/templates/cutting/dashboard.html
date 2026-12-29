@@ -18,7 +18,7 @@
   <div class="col-lg-4"><section class="panel h-100"><h2>Utilisation par produit (%)</h2><div id="utilization"></div></section></div>
   <div class="col-lg-4"><section class="panel h-100"><h2>Masse par feuille (kg)</h2><div id="mass"></div></section></div>
   <div class="col-12"><section class="panel"><h2>Points à valider ouverts</h2>
-    {% if open_register_items %}<div class="table-responsive"><table class="table">
+    {% if open_register_items %}<div class="table-responsive"><table class="table" data-table>
       <thead><tr><th>Réf.</th><th>Source</th><th>Impact</th></tr></thead>
       <tbody>{% for item in open_register_items %}<tr><td><a href="{% url 'refdata:register_list' %}"><i class="bx bx-error" aria-hidden="true"></i> {{ item.ref }}</a></td><td>{{ item.source }}</td><td>{{ item.impact|default:"—" }}</td></tr>{% endfor %}</tbody>
     </table></div>{% else %}<p class="mb-0">Aucun point ouvert.</p>{% endif %}

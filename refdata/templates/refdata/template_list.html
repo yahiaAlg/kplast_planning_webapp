@@ -3,5 +3,5 @@
 {% block actions %}{% if can_edit %}<a class="btn btn-sm btn-primary" href="{% url 'refdata:template_create' %}"><i class="bx bx-plus" aria-hidden="true"></i> Nouveau gabarit</a>{% endif %}{% endblock %}
 {% block filters %}{% include "refdata/_field.html" with field=filter_form.status %}{% include "refdata/_field.html" with field=filter_form.version %}{% endblock %}
 {% block before %}{% endblock %}
-{% block head %}<th>Produit</th><th>Feuille</th><th>Stratégie</th><th>Validation</th><th>Plan</th><th>Version</th><th>Statut</th><th></th>{% endblock %}
+{% block head %}<th data-col="product">Produit</th><th data-col="sheet">Feuille</th><th data-col="strategy">Stratégie</th><th data-col="validation">Validation</th><th data-col="drawing">Plan</th><th data-col="version">Version</th><th data-col="status">Statut</th><th></th>{% endblock %}
 {% block row %}<td>{{ o.product }}</td><td>{{ o.sheet }}</td><td>{{ o.get_strategy_display }}</td><td>{{ o.get_validation_display }}</td><td>{{ o.drawing|default:"—" }}</td><td>{{ o.version }}</td><td>{{ o.get_status_display }}</td><td>{% if can_edit %}<a href="{% url 'refdata:template_edit' o.pk %}"><i class="bx bx-edit-alt" aria-hidden="true"></i> Modifier</a>{% endif %}</td>{% endblock %}

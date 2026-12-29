@@ -12,5 +12,6 @@ urlpatterns = [
     path("company/logo/", views.company_logo, name="company_logo"),
     path("records/<str:label>/<int:pk>/delete/", views.record_delete, name="record_delete"),
     path("records/<str:label>/<int:pk>/approve/", views.record_approve, name="record_approve"),
+    path("quick/<str:key>/", views.quick_add, name="quick_add"),
     path("audit/", views.audit_log, name="audit_log"),
 ]

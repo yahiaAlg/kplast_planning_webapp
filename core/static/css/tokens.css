@@ -152,3 +152,13 @@ dialog.popup::backdrop{background:rgb(0 0 0/.55)}
 .table-responsive{position:relative}
 .plan-simple{touch-action:none;cursor:grab;overflow:hidden;height:clamp(360px,70vh,760px);user-select:none}
 .plan-simple.dragging{cursor:grabbing}.plan.plan-simple svg{height:100%;max-height:none}
+/* Quick add (update 3.4) */
+.quick-group>.form-select,.quick-group>.form-control{min-width:0}
+.quick-group>.btn{flex:none;border-color:var(--border-strong)}
+dialog.quick-popup{width:min(720px,calc(100% - 24px))}
+
+/* sort buttons and column filters (js/tables.js) */
+.sort-btn{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:none;color:inherit;font:inherit;text-transform:inherit;cursor:pointer}
+.sort-btn i{opacity:.55}th[aria-sort=ascending] i,th[aria-sort=descending] i{opacity:1;color:var(--text-primary)}
+.table thead .table-filters th{padding-top:4px;padding-bottom:4px;font-weight:400;border-bottom-width:1px}
+.table-filters input{min-width:3.5rem}

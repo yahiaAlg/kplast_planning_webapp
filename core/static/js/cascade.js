@@ -42,6 +42,21 @@
     return c[0] === chosen[0] && c[1] === chosen[1] && c[2] === chosen[2];
   })) all.checked = true;
 
+  [product, sheet].forEach(function (select) {
+    select.addEventListener("quick:added", function (e) {
+      e.preventDefault();
+      saved.get(select).push(e.detail.option);
+      fetch(location.href).then(function (r) { return r.text(); }).then(function (html) {
+        var found = new DOMParser().parseFromString(html, "text/html").getElementById("compat");
+        if (found) data = JSON.parse(found.textContent);
+        update();
+        if (e.detail.chosen) {
+          select.value = e.detail.option.value;
+          select.dispatchEvent(new Event("change", {bubbles: true}));
+        }
+      });
+    });
+  });
   product.addEventListener("change", function () { sheet.value = ""; });
   [product, sheet, all].forEach(function (s) { if (s.addEventListener) s.addEventListener("change", update); });
   window.strategyLabel = function (code) {

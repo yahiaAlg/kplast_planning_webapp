@@ -7,6 +7,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from refdata import lists
+
 LINES: list[dict[str, str]] = json.loads(
     (Path(__file__).parent / "workbook_lines.json").read_text(encoding="utf-8"))
 _BY_PRODUCT = {r["product"]: r for r in LINES}
@@ -43,7 +45,7 @@ def sheet_label(internal_id: str, nature: Any, thickness: Any, width: Any, lengt
         return format(Decimal(str(value)).normalize(), "f").replace(".", ",") if value else "?"
     raw = raw_of(internal_id)
     if not raw:
-        steel = "Fer ECCS" if str(nature) == "2" else "Fer Blanc"
+        steel = lists.steel_word(str(nature))
         raw = f"{steel} Nu B {mm(thickness)}x{mm(width)}mm"
     return f"{raw} × {mm(length)}"
 

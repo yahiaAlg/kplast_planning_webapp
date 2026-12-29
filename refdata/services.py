@@ -72,6 +72,7 @@ def _bundle_sheet(material: RawMaterial) -> Sheet:
     sheet = Sheet(
         internal_id=f"SH-F-{material.pk}", raw_material=material, nature=material.nature,
         grade=material.grade, thickness=material.thickness, profile=material.profile,
+        profile_value=material.profile_value,
         scroll_depth=material.scroll_depth, dimension_code=_size_code(material), **size)
     sheet.full_clean()
     sheet.save()

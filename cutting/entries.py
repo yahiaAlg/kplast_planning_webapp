@@ -28,6 +28,7 @@ from engine.defaults import CANS_PER_BLANK, RESERVE_BAND, WELD_OVERLAP, default_
 from engine.material import sheet_width
 from engine.psf import EXECUTION_BY_STRATEGY, FAMILY, PHASE
 from engine.types import EngineError
+from refdata import lists
 from refdata import workbook
 from refdata.models import (RESERVED_VERSION, CatalogueVersion, CutReference, CuttingProduct,
                             DimensionCode, FormerCode, LayoutTemplate, LayoutVariant,
@@ -133,7 +134,8 @@ def _sheet_for(d: Dimensioning) -> Sheet:
                "margin_left": d.margin_left, "margin_right": d.margin_right}
     return live.filter(profile=profile, **size, **margins).first() or Sheet(
         raw_material=material, nature=material.nature, grade=material.grade,
-        thickness=material.thickness, profile=profile, **size, **margins)
+        thickness=material.thickness, profile=profile, **size, **margins,
+        profile_value=material.profile_value if profile == material.profile else None)
 
 
 def _typed(d: Dimensioning, sheet: Sheet) -> match.DimensionSet:
@@ -252,6 +254,7 @@ def _propose(typed: match.DimensionSet, strategy: str, published: CatalogueVersi
 
     return codify.propose(
         typed, strategy, codes=codes, cuts=uses(published), reserved_codes=held,
+        steel=lists.steel_word(typed.nature),
         reserved_cuts=uses(reserved), listed={line["code"] for line in workbook.LINES})
 
 
@@ -462,6 +465,8 @@ def _sheet_on(entry: PsfEntry, material: RawMaterial | None, margin_mode: str = 
         nature=material.nature, grade=material.grade, thickness=material.thickness,
         profile=profile, scroll_depth=own.scroll_depth, bounding_width=own.bounding_width,
         rolling_direction=own.rolling_direction, dimension_code=own.dimension_code,
+        direction_value=own.direction_value,
+        profile_value=material.profile_value if profile == material.profile else own.profile_value,
         status=own.status, **size, **margins)
     _clean(sheet)
     sheet.save()

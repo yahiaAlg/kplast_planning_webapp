@@ -17,6 +17,7 @@ from django.utils.translation import gettext_lazy as _
 from core.admin_base import AppWrittenAdmin, RoleAdmin, RoleInline
 from core.permissions import admin_acting
 from cutting import admin_effects
+from refdata import lists
 from refdata.forms import (BaseFormatPartFormSet, CanFormatForm, CatalogueVersionForm,
                            CutReferenceForm, CuttingProductForm, DimensionCodeForm,
                            FormatPartForm, LayoutTemplateForm, NOT_ARCHIVED, RawMaterialForm,
@@ -25,6 +26,16 @@ from refdata.models import (CanFormat, CatalogueVersion, Compatibility, CutRefer
                             DimensionCode, FormatPart, FormerCode, LayoutTemplate, LayoutVariant,
                             PsfEntry, RawMaterial, RegisterItem, Sheet, SourceDocument)
 from refdata.services import MATERIAL_FIELDS, register_material
+
+
+class NatureFilter(admin.SimpleListFilter):
+    title, parameter_name = _("nature"), "nature"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> Any:
+        return lists.nature_choices()
+
+    def queryset(self, request: HttpRequest, queryset: Any) -> Any:
+        return queryset.filter(nature=self.value()) if self.value() else queryset
 
 
 class ReferenceAdmin(RoleAdmin):
@@ -132,9 +143,9 @@ class SheetAdminForm(SheetForm):
 @admin.register(Sheet)
 class SheetAdmin(ReferenceAdmin):
     form = SheetAdminForm
-    list_display = ("internal_id", "nature", "thickness", "profile", "raw_material", "status",
+    list_display = ("internal_id", "get_nature_display", "thickness", "profile", "raw_material", "status",
                     "version")
-    list_filter = ("status", "nature", "profile")
+    list_filter = ("status", NatureFilter, "profile")
     list_select_related = ("raw_material",)
     search_fields = ("internal_id", "raw_material__designation")
 
@@ -199,7 +210,7 @@ class RawMaterialAdmin(ReferenceAdmin):
     """Validation and archiving stay on the article page: they also act on a bundle's sheet."""
     form = RawMaterialForm
     list_display = ("designation", "supply_form", "grade", "article_code", "status", "version")
-    list_filter = ("status", "supply_form", "nature")
+    list_filter = ("status", "supply_form", NatureFilter)
     search_fields = ("designation", "article_code", "description")
     readonly_fields = ("designation", "status")
 

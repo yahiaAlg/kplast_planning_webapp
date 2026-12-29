@@ -2,7 +2,7 @@
 because `core` may not depend on other modules (requirements §7.1)."""
 from __future__ import annotations
 
-from django.http import FileResponse, HttpRequest, HttpResponse
+from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from functools import reduce
 from typing import Any, Callable
 
@@ -12,7 +12,6 @@ from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.core.paginator import Paginator
 from django.db import IntegrityError
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render, resolve_url
@@ -21,13 +20,16 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-from core import records
+from core import quick, records
 from core.forms import AuditFilterForm, CompanyInformationForm, LoginForm, ThemeForm
-from core.http import redirect_back, require_capability, serve_upload
+from core.http import paginate, redirect_back, require_capability, serve_upload
 from core.models import AuditLog, CompanyInformation, Profile
-from core.permissions import is_admin
+from core.permissions import can, is_admin
+from core.tables import Columns
 
-PAGE_SIZE = 50
+AUDIT_COLUMNS: Columns = {
+    "at": lambda o: o.at, "user": lambda o: str(o.user or ""), "action": lambda o: o.action,
+    "entity": lambda o: o.entity, "entity_id": lambda o: o.entity_id}
 
 
 @sensitive_post_parameters()
@@ -113,11 +115,33 @@ def audit_log(request: HttpRequest) -> HttpResponse:
     """core/audit_log.html: filter_form, page_obj, query (filters for page links)."""
     filter_form = AuditFilterForm(request.GET or None)
     entries = filter_form.apply(AuditLog.objects.select_related("user").order_by("-at", "-pk"))
-    query = request.GET.copy()
-    query.pop("page", None)
     return render(request, "core/audit_log.html", {
-        "filter_form": filter_form, "query": query.urlencode(),
-        "page_obj": Paginator(entries, PAGE_SIZE).get_page(request.GET.get("page"))})
+        "filter_form": filter_form, **paginate(request, entries, columns=AUDIT_COLUMNS)})
+
+
+# --- Quick add from a select (update 3.4) -------------------------------------
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def quick_add(request: HttpRequest, key: str) -> HttpResponse:
+    """GET: the form of the popup. POST: saves and returns the new option as JSON, or the
+    form again with its errors (status 400)."""
+    spec = quick.REGISTRY.get(key)
+    if spec is None or spec.form is None:
+        raise Http404
+    if not (can(request.user, spec.capability) and spec.allowed(request.user)):
+        raise PermissionDenied
+    posted = request.method == "POST"
+    form = spec.form(request.POST if posted else None, request.FILES if posted else None,
+                     request.user)
+    form.quick = False  # no popup inside a popup
+    if posted and form.is_valid():
+        obj = spec.save(form, request.user) if spec.save else form.save()
+        if obj is not None:
+            return JsonResponse({"value": spec.value(obj), "label": str(obj),
+                                 "attrs": spec.attrs(obj)})
+    return render(request, "core/_quick_form.html", {"form": form},
+                  status=400 if posted else 200)
 
 
 # --- Administrator: delete and approve any record -----------------------------

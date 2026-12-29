@@ -84,11 +84,11 @@ class Proposal:
     moves: tuple[tuple[str, str], ...] = ()  # (old, new) dimension codes, applied at validation
 
 
-def designation(nature: str, part: str, diameter: Decimal) -> str:
+def designation(nature: str, part: str, diameter: Decimal, steel: str | None = None) -> str:
     """The workbook pattern (FS §5.5)."""
     name = {"body": "Corps 3 pieces", "drd": "Corps 2 pieces DRD",
             "end": "Couvercle END", "eoe": "Couvercle EOE"}[part]
-    return f"Feuille {TYPES[nature]} Nu {name} Ø{mm(diameter)}"
+    return f"Feuille {steel or TYPES[nature]} Nu {name} Ø{mm(diameter)}"
 
 
 def propose(typed: DimensionSet, strategy: str, *,
@@ -96,7 +96,7 @@ def propose(typed: DimensionSet, strategy: str, *,
             cuts: Mapping[str, CutUse],
             reserved_codes: Sequence[tuple[str, DimensionKey]] = (),
             reserved_cuts: Mapping[str, CutUse] | None = None,
-            listed: Collection[str] = ()) -> Proposal:
+            listed: Collection[str] = (), steel: str | None = None) -> Proposal:
     """`codes` and `cuts` are those of the published catalogue with every sheet size known under
     them; the `reserved_` ones are held by draft entries. A proposed cut never completes a code
     of `listed` (FS §4.5)."""
@@ -135,7 +135,7 @@ def propose(typed: DimensionSet, strategy: str, *,
 
     return Proposal(
         code=assemble(cut) if dimension and cut else "",
-        designation=designation(typed.nature, part, diameter),
+        designation=designation(typed.nature, part, diameter, steel),
         dimension=dimension, cut=cut, execution=execution,
         proposed_dimension=proposed_dimension, proposed_cut=proposed_cut,
         moves=tuple((f"{a:02d}", f"{b:02d}") for a, b in moves))

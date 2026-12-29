@@ -993,3 +993,48 @@ PostgreSQL. No migration.
   layouts are unchanged. **Open:** the scroll outline is drawn from the blank's pitch, not from the
   sheet's real teeth, so any other blank on a scroll sheet needs checking on the drawing.
 - Simplified drawing: zoom, pan and hover popovers (`core/static/js/simple.js`); checked in Chromium on a body plan.
+
+## Update 3.4 (29/12/2026): value lists, quick add, sort and filter
+Client request (outside the FS): + (popup) and gear (list page) beside selects; sort and
+per-column filter on lists and tables. Order: Q1-Q3 first, then T1-T2 (see TODO).
+
+Design
+- `refdata.ListValue(list, code, label, base, order, archived)`. `base` says which built-in value
+  the calculation follows, so the engine and database checks stay unchanged.
+- Steel nature: `Sheet.nature` / `RawMaterial.nature` store the code, which is the PSF digit.
+- Profile, rolling direction: the old field keeps the base (`rect`/`scroll`, `length`/`width`);
+  a nullable FK holds an added value's name.
+
+### Q1-Q3 done (29/12/2026)
+334 tests pass on SQLite. Checked in Chrome (sheet, template and material forms: popups, error,
+selection, field hiding). Migration `refdata/0007` (run `migrate`).
+- `refdata/lists.py`, `ListValue`, pages `/lists/` (menu "Listes de valeurs").
+- `core/quick.py` (registry; `refdata/quick.py`, `estimation/quick.py`), view `/quick/<key>/`,
+  tag `{% quick_for %}` used by `refdata/_field.html`, `js/quick.js`. Model forms get the buttons;
+  other forms set `quick = True`.
+- Gear only (no +): order forms (only templated pairs are offered), estimate demand and pinned
+  versions, PSF builder.
+- No popup on code dimension / cut reference for Methods while a published catalogue exists
+  (published versions are Administrator-only).
+- Added values are archived, never deleted; they are not in the Django admin.
+- The wizard's coil "Profil" list keeps the two built-in shapes.
+
+### T1-T2 and V done (29/12/2026). Update 3.4 is complete
+339 tests pass on SQLite; `mypy .` clean (11 errors left by Q1-Q3 fixed); no new migration.
+Not run: PostgreSQL. No migration beyond `refdata/0007`.
+- `core/static/js/tables.js` (loaded by `base.html`): sort button on each header (ascending,
+  descending, off) and a filter row. Case, accents and decimal comma are ignored.
+- `<table data-table>`: in-page table, handled in the browser. Headers without text or with
+  `data-nosort` get no control; `data-sort` on a cell gives its sort value (estimate months).
+- `<table data-table="server">`: the 16 lists and the journal. Headers carry `data-col`; the view
+  passes `columns` to `core.http.paginate`; `core/tables.py` sorts and filters all pages
+  (`?sort=-key&f_key=text`). Only the rows and page links are reloaded.
+- **A new list column** needs `data-col` in the template and the same key in the view's columns.
+- With a sort or filter active, every row is read in Python. Fine for the current sizes; the
+  journal grows without limit and would be the first to need a database query.
+- `data-confirm` is now handled by delegation, so it holds on reloaded rows.
+- No control: compatibility matrix, print pages, result and before/after tables, the unlabelled
+  action and "Administration" columns, and the "Exporter" column of Rapports.
+- Checked in Chromium: sheet list (sort, filter, reload, top filter), list index, one format
+  table, sheet form popup, dark mode, 390 px. Not clicked: estimate detail tables (no data).
+- New tests: `core/tests/test_tables.py`.

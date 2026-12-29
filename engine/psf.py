@@ -19,6 +19,7 @@ EXECUTION_BY_STRATEGY = {"FLAN_GUILLOTINE": "1", "STRAIGHT_GRID": "1",
 class Catalogue:
     dimensions: dict   # code -> label
     cuts: dict         # cut -> (ref_type, label)
+    natures: Optional[dict] = None  # digit -> label; None: the built-in NATURES
 
 
 @dataclass(frozen=True)
@@ -80,7 +81,7 @@ def parse(code: str, catalogue: Catalogue, sheet: SheetCode | None = None, produ
         segment("dimension", dimension, catalogue.dimensions.get(dimension),
                 "Ne correspond pas à la feuille"
                 if sheet and dimension != sheet.dimension else ""),
-        segment("nature", nature, NATURES.get(nature),
+        segment("nature", nature, (catalogue.natures or NATURES).get(nature),
                 "Ne correspond pas à la feuille" if sheet and nature != sheet.nature else ""),
         segment("ref_type", ref_type, REF_TYPES.get(ref_type),
                 "Ne correspond pas au produit"

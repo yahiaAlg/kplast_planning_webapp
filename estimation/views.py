@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from decimal import Decimal
 from typing import Any, Callable, Iterable, cast
+from django.template.defaultfilters import floatformat
+from django.utils import timezone
 from django.contrib.auth.models import User
 from django.forms import BaseModelForm
 from estimation.forms import BaseDemandFormSet
@@ -33,6 +35,7 @@ from django.utils.translation import gettext as _
 from django.views.decorators.http import require_GET, require_http_methods
 
 from core.errors import ServiceError
+from core.tables import Columns, Shown
 from core.http import paginate, require_capability
 from core.permissions import can
 from estimation import reports
@@ -50,9 +53,42 @@ run_access = require_capability("run_estimates")
 get_or_post = require_http_methods(["GET", "POST"])
 
 
-def _list(request: HttpRequest, template: str, queryset: QuerySet[Any], capability: str) -> HttpResponse:
+def _list(request: HttpRequest, template: str, queryset: QuerySet[Any], capability: str,
+          columns: Columns) -> HttpResponse:
     return render(request, f"estimation/{template}.html",
-                  {"can_edit": can(request.user, capability), **paginate(request, queryset)})
+                  {"can_edit": can(request.user, capability),
+                   **paginate(request, queryset, columns=columns)})
+
+
+def _cost(estimate: Any) -> Shown:
+    text = "—" if estimate.total is None else floatformat(estimate.total, "2g")
+    return Shown(estimate.total, f"{text} (partiel)" if estimate.is_partial else text)
+
+
+def _diameter(row: Any) -> str:
+    return f" Ø{row.diameter.normalize():f}" if row.diameter else ""
+
+
+ESTIMATE_COLUMNS: Columns = {
+    "name": lambda o: o.name,
+    "period": lambda o: Shown(o.period_start, f"{o.period_start:%m/%Y} à {o.period_end:%m/%Y}"),
+    "cost": _cost,
+    "author": lambda o: f"{o.created_by}, {timezone.localtime(o.created_at):%d/%m/%Y}"}
+MACHINE_COLUMNS: Columns = {
+    "name": lambda o: o.name, "kind": lambda o: str(o.get_kind_display()),
+    "operation": lambda o: str(o.operation), "status": lambda o: str(o.get_status_display())}
+_REFERENCE_COLUMNS: Columns = {
+    "source": lambda o: o.source, "date": lambda o: o.effective_from,
+    "version": lambda o: o.version, "status": lambda o: str(o.get_status_display())}
+PRICE_COLUMNS: Columns = {
+    **_REFERENCE_COLUMNS,
+    "material": lambda o: f"{o.get_material_display()}{_diameter(o)}",
+    "price": lambda o: Shown(o.amount, f"{floatformat(o.amount, '2g')} {o.currency}/{o.get_unit_display()}")}
+RATE_COLUMNS: Columns = {
+    **_REFERENCE_COLUMNS,
+    "material": lambda o: str(o.get_material_display()),
+    "value": lambda o: Shown(o.value, f"{o.value.normalize():f} {o.get_basis_display()}"),
+    "scope": lambda o: f"{o.can_format or 'Tous formats'}{_diameter(o)} {o.get_part_kind_display()}"}
 
 
 def _edit(request: HttpRequest, form_class: type[BaseModelForm[Any]], title: StrOrPromise, done: Callable[[Any], HttpResponse], instance: Any = None, initial: dict[str, Any] | None = None, fixed: Iterable[str] = ()) -> HttpResponse:
@@ -90,7 +126,7 @@ def estimate_list(request: HttpRequest) -> HttpResponse:
                  .annotate(total=Sum("lines__cost")).order_by("-created_at", "-pk"))
     return render(request, "estimation/estimate_list.html",
                   {"can_run": can(request.user, "run_estimates"),
-                   **paginate(request, estimates)})
+                   **paginate(request, estimates, columns=ESTIMATE_COLUMNS)})
 
 
 @login_required
@@ -139,7 +175,7 @@ def estimate_detail(request: HttpRequest, pk: int) -> HttpResponse:
 def rate_list(request: HttpRequest) -> HttpResponse:
     rates = ConsumptionRate.objects.select_related("can_format").order_by(
         "material", "-effective_from", "-version", "pk")
-    return _list(request, "rate_list", rates, "edit_reference")
+    return _list(request, "rate_list", rates, "edit_reference", RATE_COLUMNS)
 
 
 @login_required
@@ -162,7 +198,7 @@ def rate_edit(request: HttpRequest, pk: int) -> HttpResponse:
 @require_GET
 def price_list(request: HttpRequest) -> HttpResponse:
     prices = UnitPrice.objects.order_by("material", "-effective_from", "-version", "pk")
-    return _list(request, "price_list", prices, "edit_prices")
+    return _list(request, "price_list", prices, "edit_prices", PRICE_COLUMNS)
 
 
 @login_required
@@ -186,7 +222,8 @@ def price_edit(request: HttpRequest, pk: int) -> HttpResponse:
 @view_access
 @require_GET
 def machine_list(request: HttpRequest) -> HttpResponse:
-    return _list(request, "machine_list", Machine.objects.order_by("name"), "edit_reference")
+    return _list(request, "machine_list", Machine.objects.order_by("name"), "edit_reference",
+                 MACHINE_COLUMNS)
 
 
 @login_required

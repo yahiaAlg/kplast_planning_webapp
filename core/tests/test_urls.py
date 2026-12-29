@@ -42,7 +42,7 @@ class UrlTests(TestCase):
                    "estimation:rate_list", "estimation:machine_list", "refdata:sheet_list",
                    "refdata:product_list", "refdata:compatibility", "refdata:format_list",
                    "refdata:psf_builder", "refdata:drawing_list", "refdata:register_list",
-                   "core:audit_log"]
+                   "core:audit_log", "refdata:list_index"]
         settings = ["admin:auth_user_changelist", "core:company_information"]
         expected = {
             "planner": [*daily, "cutting:wizard_material"], "operator": daily,

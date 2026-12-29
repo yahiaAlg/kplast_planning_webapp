@@ -144,6 +144,7 @@ class MachineProfileForm(BaseForm):
 
 class _VersionChoices(forms.ModelMultipleChoiceField):
     """Labels that tell two versions or scopes of the same record apart."""
+    quick_pins = True  # existing versions are picked: a gear, no quick add
 
     def label_from_instance(self, obj: Any) -> str:
         diameter, since = getattr(obj, "diameter", None), getattr(obj, "effective_from", None)
@@ -206,6 +207,7 @@ def _reject(label: StrOrPromise) -> forms.DecimalField:
 
 
 class DemandForm(BootstrapMixin, forms.Form):
+    quick, quick_gear_only = True, True  # a new format has no parts yet
     month = forms.DateField(label=_("Mois"), input_formats=["%Y-%m"],
                             widget=forms.DateInput(format="%Y-%m"))
     can_format = forms.ModelChoiceField(

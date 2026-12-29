@@ -44,6 +44,7 @@ from django.views.decorators.http import require_GET, require_POST, require_http
 from core.errors import ServiceError
 from core.http import paginate, require_capability
 from core.permissions import R, can, role_of, is_admin
+from core.tables import Columns
 from cutting import services
 from cutting.dashboard import dashboard_data
 from cutting.display import is_simple, simple_view
@@ -87,6 +88,18 @@ def dashboard(request: HttpRequest) -> HttpResponse:
 
 # --- Pages --------------------------------------------------------------------
 
+def _first(job: CuttingJob, name: str) -> Any:
+    history = getattr(job, "history")
+    return getattr(history[0], name) if history else None
+
+
+JOB_COLUMNS: Columns = {
+    "number": lambda o: o.number, "status": lambda o: str(o.get_status_display()),
+    "product": lambda o: str(_first(o, "product") or ""),
+    "sheet": lambda o: str(_first(o, "sheet") or ""),
+    "quantity": lambda o: _first(o, "quantity"), "requester": lambda o: str(o.requester),
+    "created": lambda o: o.created_at}
+
 @login_required
 @view_access
 @require_GET
@@ -95,7 +108,7 @@ def job_list(request: HttpRequest) -> HttpResponse:
     history = PlanRevision.objects.select_related("product", "sheet").order_by("-rev")
     jobs = filter_form.apply(CuttingJob.objects.select_related("requester").prefetch_related(
         Prefetch("revisions", queryset=history, to_attr="history")).order_by("-created_at", "-pk"))
-    context = paginate(request, jobs)
+    context = paginate(request, jobs, columns=JOB_COLUMNS)
     for job in context["page_obj"]:
         setattr(job, "notices", order_notices(cast(User, request.user), job.history[0]))
     return render(request, "cutting/job_list.html", {
@@ -359,6 +372,12 @@ def job_code(request: HttpRequest, pk: int) -> HttpResponse:
 
 # --- Saved plans and reports --------------------------------------------------
 
+PLAN_COLUMNS: Columns = {
+    "plan": lambda o: f"{o.job.number} rév. {o.rev}", "product": lambda o: str(o.product),
+    "sheet": lambda o: str(o.sheet), "psf": lambda o: o.psf_code,
+    "strategy": lambda o: str(o.get_strategy_display())}
+
+
 def _saved_plans(request: HttpRequest, template: str) -> HttpResponse:
     """Every calculated revision; the filter applies to its job."""
     filter_form = JobFilterForm(request.GET or None)
@@ -366,7 +385,7 @@ def _saved_plans(request: HttpRequest, template: str) -> HttpResponse:
         snapshot__isnull=False, job__in=filter_form.apply(CuttingJob.objects.all())
     ).select_related("job", "product", "sheet").order_by("-job__created_at", "-job_id", "-rev")
     return render(request, template, {"filter_form": filter_form,
-                                      **paginate(request, revisions)})
+                                      **paginate(request, revisions, columns=PLAN_COLUMNS)})
 
 
 @login_required

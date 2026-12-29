@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import cast, Any
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -10,7 +10,7 @@ from django.db.models import F, Q
 from django.utils.translation import gettext_lazy as _
 
 from core.permissions import admin_acting
-from refdata import workbook
+from refdata import lists, workbook
 from core.models import USER, ReferenceModel, TimeStampedModel, length_field, optional_length
 from engine.match import DimensionSet
 from engine.material import designation, sheet_width
@@ -30,6 +30,43 @@ class Strategy(models.TextChoices):
     STAGGERED_SCROLL = "STAGGERED_SCROLL", _("Quinconce, bord zig-zag")
     STAGGERED_RECT = "STAGGERED_RECT", _("Quinconce, feuille droite")
     STRAIGHT_GRID = "STRAIGHT_GRID", _("Grille droite")
+
+
+class ListValue(TimeStampedModel):
+    """An added value of an editable list (refdata.lists). Archived, not deleted."""
+    list = models.CharField(_("liste"), max_length=10,
+                            choices=[(k, v) for k, v in lists.TITLES.items()])
+    code = models.CharField(_("code"), max_length=10)
+    label = models.CharField(_("libellé"), max_length=40)
+    base = models.CharField(_("calculé comme"), max_length=10)
+    order = models.PositiveSmallIntegerField(_("ordre"), default=10)
+    archived = models.BooleanField(_("archivée"), default=False)
+
+    class Meta:
+        verbose_name = _("valeur de liste")
+        verbose_name_plural = _("valeurs de liste")
+        ordering = ["list", "order", "label"]
+        constraints = [
+            models.UniqueConstraint(fields=["list", "code"], name="uniq_list_code"),
+            models.UniqueConstraint(fields=["list", "label"], name="uniq_list_label")]
+
+    def used_by(self) -> int:
+        if self.list == lists.NATURE:
+            return (Sheet.objects.filter(nature=self.code).count()
+                    + RawMaterial.objects.filter(nature=self.code).count())
+        if not self.pk:
+            return 0
+        if self.list == lists.PROFILE:
+            return self.profile_sheets.count() + self.materials.count()
+        return self.direction_sheets.count()
+
+    def __str__(self) -> str:
+        return self.label
+
+
+def check_nature(value: str) -> None:
+    if value not in dict(lists.nature_choices(keep=value)):
+        raise ValidationError(_("Nature d'acier inconnue."))
 
 
 class CatalogueVersion(TimeStampedModel):
@@ -158,10 +195,13 @@ class Sheet(ReferenceModel):
     margin_right = length_field(_("marge droite"), default=Decimal(0))
     dimension_code = models.ForeignKey(DimensionCode, models.PROTECT, null=True, blank=True,
                                        related_name="sheets")
-    nature = models.CharField(_("nature"), max_length=1, choices=Nature)
+    nature = models.CharField(_("nature"), max_length=1, validators=[check_nature])
     grade = models.CharField(_("nuance / trempe"), max_length=40, blank=True)
     thickness = length_field(_("épaisseur"))
     profile = models.CharField(_("profil"), max_length=6, choices=Profile)
+    # Name of an added value; `profile` and `rolling_direction` keep what it is calculated as.
+    profile_value = models.ForeignKey(ListValue, models.PROTECT, null=True, blank=True,
+                                      editable=False, related_name="profile_sheets")
     width = optional_length(_("largeur SW"))
     length = optional_length(_("longueur SL"))
     height = optional_length(_("hauteur H"))
@@ -170,6 +210,8 @@ class Sheet(ReferenceModel):
     scroll_depth = optional_length(_("profondeur zig-zag d"))
     rolling_direction = models.CharField(_("sens de laminage"), max_length=6,
                                          choices=RollingDirection, blank=True)
+    direction_value = models.ForeignKey(ListValue, models.PROTECT, null=True, blank=True,
+                                        editable=False, related_name="direction_sheets")
     source_document = models.ForeignKey(SourceDocument, models.PROTECT, null=True, blank=True,
                                         related_name="sheets")
 
@@ -188,6 +230,19 @@ class Sheet(ReferenceModel):
                    | Q(margin_percent__gte=0, margin_percent__lt=100)),
                 name="sheet_margins"),
         ]
+
+    def get_nature_display(self) -> str:
+        return lists.label(lists.NATURE, self.nature)
+
+    def get_profile_display(self) -> str:  # type: ignore[no-redef]
+        if self.profile_value:
+            return self.profile_value.label
+        return lists.label(lists.PROFILE, self.profile)
+
+    def get_rolling_direction_display(self) -> str:  # type: ignore[no-redef]
+        if self.direction_value:
+            return self.direction_value.label
+        return lists.label(lists.DIRECTION, self.rolling_direction)
 
     def clean(self) -> None:
         check_entry_dimensions(sheet=self)
@@ -279,12 +334,14 @@ class RawMaterial(ReferenceModel):
                                    choices=SupplyForm)
     designation = models.CharField(_("désignation"), max_length=80, editable=False)
     description = models.CharField(_("description"), max_length=200, blank=True)
-    nature = models.CharField(_("type d'acier"), max_length=1, choices=Nature)
+    nature = models.CharField(_("type d'acier"), max_length=1, validators=[check_nature])
     grade = models.CharField(_("nuance / trempe"), max_length=40, blank=True)
     thickness = length_field(_("épaisseur"))
     width = length_field(_("largeur"))
     sheet_length = optional_length(_("longueur de feuille"))
     profile = models.CharField(_("profil"), max_length=6, choices=Sheet.Profile, blank=True)
+    profile_value = models.ForeignKey(ListValue, models.PROTECT, null=True, blank=True,
+                                      editable=False, related_name="materials")
     scroll_depth = optional_length(_("profondeur zig-zag d"))
     sheets_per_bundle = models.PositiveIntegerField(_("feuilles par fardeau"), null=True,
                                                     blank=True)
@@ -310,11 +367,20 @@ class RawMaterial(ReferenceModel):
                                    name="raw_material_positive"),
         ]
 
+    def get_nature_display(self) -> str:
+        return lists.label(lists.NATURE, self.nature)
+
+    def get_profile_display(self) -> str:  # type: ignore[no-redef]
+        if self.profile_value:
+            return self.profile_value.label
+        return lists.label(lists.PROFILE, self.profile) if self.profile else ""
+
     def make_designation(self) -> str:
         length = self.sheet_length
         return designation(self.nature, self.supply_form, Decimal(str(self.thickness)),
                            Decimal(str(self.width)),
-                           None if length is None else Decimal(str(length)))
+                           None if length is None else Decimal(str(length)),
+                           type_name=lists.steel_word(self.nature))
 
     def clean(self) -> None:
         self.article_code = self.article_code.strip()
@@ -359,7 +425,7 @@ class RawMaterial(ReferenceModel):
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         self.designation = self.make_designation()
-        self.hs_code = self.hs_code or self.HS_CODES.get(Nature(self.nature), "")
+        self.hs_code = self.hs_code or self.HS_CODES.get(cast(Any, self.nature), "")
         fields = kwargs.get("update_fields")
         if fields is not None:
             kwargs["update_fields"] = {*fields, "designation", "hs_code"}
