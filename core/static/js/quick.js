@@ -43,8 +43,11 @@
   }
   function add(item) {
     // every select fed by the same list gets the option (format parts, demand rows)
-    document.querySelectorAll('[data-quick="' + url + '"]').forEach(function (link) {
-      var select = document.getElementById(link.dataset.target);
+    // templates too: lines added later must offer the new record
+    var templates = Array.from(document.querySelectorAll("template"), function (t) { return t.content; });
+    [document].concat(templates).forEach(function (scope) {
+     scope.querySelectorAll('[data-quick="' + url + '"]').forEach(function (link) {
+      var select = scope.getElementById(link.dataset.target);
       if (!select) return;
       var option = new Option(item.label, item.value);
       Object.keys(item.attrs).forEach(function (k) { option.setAttribute(k, item.attrs[k]); });
@@ -55,6 +58,7 @@
         option.selected = true;
         select.dispatchEvent(new Event("change", {bubbles: true}));
       }
+     });
     });
     dialog.close();
     if (target) target.focus();

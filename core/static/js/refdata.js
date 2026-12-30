@@ -58,7 +58,7 @@
   var rolesData = document.getElementById("product-roles");
   if (rolesData) {
     var roles = JSON.parse(rolesData.textContent);
-    document.querySelectorAll('select[name$="-role"]').forEach(function (role) {
+    var bind = function (role) {
       var product = role.form.elements[role.name.replace(/role$/, "product")];
       product.addEventListener("quick:added", function (e) {
         e.preventDefault();
@@ -78,6 +78,10 @@
       role.addEventListener("change", update);
       update();
       product.value = stored;
+    };
+    document.querySelectorAll('select[name$="-role"]').forEach(bind);
+    document.addEventListener("formset:added", function (e) {
+      e.target.querySelectorAll('select[name$="-role"]').forEach(bind);
     });
   }
   var SEGMENTS = {family: "Famille", dimension: "Dimension", nature: "Nature", ref_type: "Type", cut: "Coupe", phase: "Phase", execution: "Exécution"};
