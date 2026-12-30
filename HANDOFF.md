@@ -1038,3 +1038,17 @@ Not run: PostgreSQL. No migration beyond `refdata/0007`.
 - Checked in Chromium: sheet list (sort, filter, reload, top filter), list index, one format
   table, sheet form popup, dark mode, 390 px. Not clicked: estimate detail tables (no data).
 - New tests: `core/tests/test_tables.py`.
+
+## Update 3.5, S1-S3: smart raw material search at wizard step 1 (30/12/2026)
+354 tests pass on SQLite; mypy has one error, in `core/admin.py:113`, present before this change.
+Not run: PostgreSQL. No migration. S4-S10 wait for review.
+- GET `/api/v1/materials/search/` (roles that create jobs), `cutting/smart.py`,
+  `engine.match.{size_matches,closest_sizes}`, `core/static/js/materials.js`.
+- Thickness exact, width within 1 mm, exact width first. Any filter counts as a search, so a
+  single answer to thickness alone is selected.
+- Proposals (3) keep the chosen form and steel type.
+- `quick_add` fills its form from the query string (`?thickness=…&width=…`).
+- Filter thickness and width are text boxes taking comma or point (step 1 and the article list).
+- "Filtrer" is unchanged (exact width); with the script, the 1 mm search runs again after it.
+- Seed data: ECCS coil 870 is 0,16 mm but named "0,19x870mm". Confirm which is right.
+- Checked in Chromium (temporary test, removed): 1366 px light, 390 px dark, no script.

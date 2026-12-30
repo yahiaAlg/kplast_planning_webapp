@@ -135,6 +135,8 @@ def quick_add(request: HttpRequest, key: str) -> HttpResponse:
     form = spec.form(request.POST if posted else None, request.FILES if posted else None,
                      request.user)
     form.quick = False  # no popup inside a popup
+    if not posted:  # values already typed on the calling screen
+        form.initial.update({k: v for k, v in request.GET.items() if k in form.fields})
     if posted and form.is_valid():
         obj = spec.save(form, request.user) if spec.save else form.save()
         if obj is not None:

@@ -178,3 +178,36 @@ def notices(typed: Mapping[str, object], known: Mapping[str, object]) -> list[Di
     return [Difference(f, typed[f], known[f]) for f in ("grade", "reserve_band", "overlap")
             if typed.get(f) not in (None, "") and known.get(f) not in (None, "")
             and typed[f] != known[f]]
+
+
+# --- Raw material by thickness and width (update 3.5) ----------------------------------------
+Size = tuple[Decimal, Decimal]  # (thickness, width)
+
+
+def size_matches(thickness: Decimal | None, width: Decimal | None,
+                 sizes: Iterable[tuple[Hashable, Decimal, Decimal]]) -> list[Hashable]:
+    """Keys of the (key, thickness, width) of the typed size; a value not typed (None) does not
+    filter. Thickness is exact, width within tolerance; exact widths, when any, leave the
+    others out."""
+    found = [s for s in sizes
+             if (thickness is None
+                 or abs(s[1] - thickness) <= TOLERANCE.get("thickness", Decimal(0)))
+             and (width is None or abs(s[2] - width) <= TOLERANCE["sheet_width"])]
+    exact = [s for s in found if width is None or s[2] == width]
+    return [s[0] for s in exact or found]
+
+
+@precise
+def closest_sizes(thickness: Decimal | None, width: Decimal | None, sizes: Iterable[Size],
+                  limit: int = 3) -> list[Size]:
+    """The distinct known sizes nearest to the typed one, by the sum of the relative gaps of
+    the values typed."""
+    def gap(size: Size) -> tuple[Decimal, Decimal, Decimal]:
+        total = sum((abs(known - typed) / known
+                     for typed, known in zip((thickness, width), size) if typed is not None),
+                    Decimal(0))
+        return total, *size
+
+    if thickness is None and width is None:
+        return []
+    return sorted(set(sizes), key=gap)[:limit]

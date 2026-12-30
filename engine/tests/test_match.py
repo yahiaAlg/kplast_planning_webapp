@@ -249,3 +249,29 @@ class BundleAndSoudureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SizeSearchTests(unittest.TestCase):
+    SIZES = [(1, D(".15"), D(926)), (2, D(".15"), D(854)), (3, D(".16"), D(926)),
+             (4, D(".16"), D("926.5")), (5, D(".20"), D(935))]
+
+    def test_thickness_is_exact_and_width_within_one_mm(self):
+        self.assertEqual(match.size_matches(D("0.150"), D(925), self.SIZES), [1])
+        self.assertEqual(match.size_matches(D(".15"), D("927.1"), self.SIZES), [])
+        self.assertEqual(match.size_matches(D(".151"), D(926), self.SIZES), [])
+
+    def test_exact_width_leaves_the_near_ones_out(self):
+        self.assertEqual(match.size_matches(D(".16"), D(926), self.SIZES), [3])
+        self.assertEqual(match.size_matches(D(".16"), D("926.2"), self.SIZES), [3, 4])
+
+    def test_a_value_not_typed_does_not_filter(self):
+        self.assertEqual(match.size_matches(D(".15"), None, self.SIZES), [1, 2])
+        self.assertEqual(match.size_matches(None, D(935), self.SIZES), [5])
+        self.assertEqual(len(match.size_matches(None, None, self.SIZES)), 5)
+
+    def test_closest_sizes(self):
+        sizes = [(t, w) for _key, t, w in self.SIZES] * 2  # repeats are one size
+        self.assertEqual(match.closest_sizes(D(".15"), D(930), sizes),
+                         [(D(".15"), D(926)), (D(".16"), D("926.5")), (D(".16"), D(926))])
+        self.assertEqual(match.closest_sizes(None, D(850), sizes, 1), [(D(".15"), D(854))])
+        self.assertEqual(match.closest_sizes(None, None, sizes), [])
