@@ -1,5 +1,5 @@
 /* Sort buttons and a filter row on every table[data-table].
-   data-table="": the rows of the page are sorted, filtered and paged (20 at a time) here. A header without text, or with
+   data-table="": the rows of the page are sorted, filtered and paged here. A header without text, or with
    data-nosort, gets no control; a cell's data-sort replaces its text for sorting.
    data-table="server": paginated list; the headers with data-col are sent to the server
    (core/tables.py) and only the rows and page links are replaced. */
@@ -22,6 +22,15 @@
     if (na !== nb) return na ? -1 : 1;
     return a.localeCompare(b, "fr", {numeric: true});
   }
+
+  // rows per page: one choice for every table, in a cookie so the server pages by it too
+  var SIZES = [10, 20, 50, 100];
+  function pageSize() {
+    var m = document.cookie.match(/(?:^|; )per_page=(\d+)/);
+    return m && SIZES.indexOf(Number(m[1])) >= 0 ? Number(m[1]) : 20;
+  }
+  function remember(size) { document.cookie = "per_page=" + size + "; path=/; max-age=31536000; samesite=lax"; }
+  var onSize = [];  // client tables of this page, to redraw when the choice changes
 
   document.querySelectorAll("table[data-table]").forEach(function (table) {
     var server = table.dataset.table === "server", body = table.tBodies[0];
@@ -80,15 +89,26 @@
       timer = setTimeout(apply, server ? 350 : 0);
     }
 
-    var none, current = 1, SIZE = 20, pager, range, place, previous, next;
+    var none, current = 1, pager, range, select, place, previous, next;
     function turn(by) { current += by; applyHere(true); }
     function buildPager() {
       pager = document.createElement("nav");
       pager.className = "pager";
       pager.setAttribute("aria-label", "Pages du tableau");
+      var info = document.createElement("div"), label = document.createElement("label");
+      info.className = "pager-info";
       range = document.createElement("span");
-      range.className = "pager-count";
       range.setAttribute("aria-live", "polite");
+      label.className = "pager-size";
+      select = document.createElement("select");
+      select.className = "form-select form-select-sm";
+      SIZES.forEach(function (n) { select.add(new Option(n, n)); });
+      select.addEventListener("change", function () {
+        remember(select.value);
+        onSize.forEach(function (redraw) { redraw(); });
+      });
+      label.append("Par page ", select);
+      info.append(range, label);
       place = document.createElement("span");
       previous = document.createElement("button");
       next = document.createElement("button");
@@ -98,7 +118,7 @@
         b[0].textContent = b[1];
         b[0].addEventListener("click", function () { turn(b[2]); });
       });
-      pager.append(range, previous, place, next);
+      pager.append(info, previous, place, next);
       (table.closest(".table-responsive") || table).after(pager);
     }
     // turning a page keeps it; a new sort or filter starts again at the first one
@@ -115,17 +135,18 @@
       var found = order.filter(function (row) {
         return wanted.every(function (c) { return fold(row.cells[c.index].textContent).indexOf(c.text) >= 0; });
       });
-      var shown = found.length, pages = Math.max(1, Math.ceil(shown / SIZE));
+      var size = pageSize(), shown = found.length, pages = Math.max(1, Math.ceil(shown / size));
       current = Math.min(pages, Math.max(1, current));
-      var first = (current - 1) * SIZE, visible = found.slice(first, first + SIZE);
+      var first = (current - 1) * size, visible = found.slice(first, first + size);
       order.forEach(function (row) {
         row.hidden = found.indexOf(row) < 0;
         row.classList.toggle("paged-out", !row.hidden && visible.indexOf(row) < 0);
         body.append(row);
       });
-      if (pages > 1 && !pager) buildPager();
+      if (shown > SIZES[0] && !pager) buildPager();
       if (pager) {
-        pager.hidden = pages < 2;
+        pager.hidden = shown <= SIZES[0];  // still shown on one page, to go back to fewer
+        select.value = size;
         range.textContent = (first + 1) + "–" + (first + visible.length) + " sur " + shown;
         place.textContent = "Page " + current + " / " + pages;
         previous.disabled = current === 1;
@@ -151,7 +172,7 @@
       });
       return url;
     }
-    function applyThere() {
+    function applyThere(refocus) {
       var url = address(), mine = ++request;
       history.replaceState(null, "", url);
       fetch(url).then(function (r) {
@@ -167,11 +188,19 @@
         if (old) old.remove();
         var pager = page.querySelector("[data-pager]");
         if (pager) table.closest("section").append(pager);
+        if (pager && refocus === true) pager.querySelector("[data-per-page]").focus();
       }).catch(function () { location.assign(url); });
     }
     function apply() { if (server) applyThere(); else applyHere(); }
 
-    if (!server) applyHere();
+    if (!server) {
+      applyHere();
+      onSize.push(function () { applyHere(); });
+    } else table.closest("section").addEventListener("change", function (e) {
+      if (!e.target.matches("[data-per-page]")) return;
+      remember(e.target.value);
+      applyThere(true);
+    });
 
     // the filter form above the list keeps the column sort and filters
     if (server) document.querySelectorAll('main form[method="get"]').forEach(function (form) {

@@ -189,7 +189,9 @@ dialog.quick-popup{width:min(720px,calc(100% - 24px))}
 /* Pager, mobile first: count on its own line, then 44px buttons. Paged rows still print. */
 .pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;font-variant-numeric:tabular-nums}
 .pager[hidden]{display:none}
-.pager-count{flex-basis:100%;text-align:center;color:var(--text-secondary)}
+.pager-info{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;color:var(--text-secondary)}
+.pager-size{display:flex;align-items:center;gap:8px;margin:0;white-space:nowrap}
+.pager .form-select{width:5.5rem;min-height:44px;font-size:16px}
 .pager .btn{min-height:44px;min-width:96px}
-@media(min-width:576px){.pager{justify-content:flex-end}.pager-count{flex-basis:auto;margin-inline-end:auto}.pager .btn{min-height:34px}}
+@media(min-width:576px){.pager{justify-content:flex-end}.pager-info{flex-basis:auto;gap:16px;margin-inline-end:auto}.pager .btn,.pager .form-select{min-height:34px}.pager .form-select{font-size:13px}}
 @media screen{tr.paged-out{display:none}}

@@ -70,15 +70,21 @@ def serve_upload(field_file: FieldFile) -> FileResponse:
     return response
 
 
+PAGE_SIZES = (10, 20, 50, 100)
+
+
 def paginate(request: HttpRequest, queryset: QuerySet[Any] | Sequence[Any], size: int = 20,
              columns: Columns | None = None) -> dict[str, Any]:
     """page_obj, query (current filters, for page links) and column_filtered. `columns`
-    enables sort and per-column filter (`core.tables`)."""
+    enables sort and per-column filter (`core.tables`). The viewer's rows-per-page choice (the
+    `per_page` cookie, set by js/tables.js) replaces `size` when it is one of PAGE_SIZES."""
+    chosen = request.COOKIES.get("per_page")
+    size = next((n for n in PAGE_SIZES if str(n) == chosen), size)
     query = request.GET.copy()
     query.pop("page", None)
     rows: Any = arrange(queryset, columns, request.GET) if columns else queryset
     return {"page_obj": Paginator(rows, size).get_page(request.GET.get("page")),
-            "query": query.urlencode(),
+            "query": query.urlencode(), "page_sizes": PAGE_SIZES,
             "column_filtered": bool(columns and filters(request.GET, columns))}
 
 

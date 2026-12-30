@@ -1,5 +1,6 @@
-{% if page_obj.has_other_pages %}<nav class="pager" aria-label="Pages" data-pager>
-<span class="pager-count">{{ page_obj.start_index }}–{{ page_obj.end_index }} sur {{ page_obj.paginator.count }}</span>
+{% if page_obj.paginator.count > page_sizes.0 %}<nav class="pager" aria-label="Pages" data-pager>
+<div class="pager-info"><span>{{ page_obj.start_index }}–{{ page_obj.end_index }} sur {{ page_obj.paginator.count }}</span>
+<label class="pager-size">Par page <select class="form-select form-select-sm" data-per-page>{% for n in page_sizes %}<option value="{{ n }}"{% if n == page_obj.paginator.per_page %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label></div>
 {% if page_obj.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?{{ query }}&page={{ page_obj.previous_page_number }}">Précédent</a>{% else %}<span class="btn btn-sm btn-outline-secondary disabled" aria-disabled="true">Précédent</span>{% endif %}
 <span>Page {{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
 {% if page_obj.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?{{ query }}&page={{ page_obj.next_page_number }}">Suivant</a>{% else %}<span class="btn btn-sm btn-outline-secondary disabled" aria-disabled="true">Suivant</span>{% endif %}
