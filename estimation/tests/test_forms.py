@@ -43,3 +43,11 @@ class EstimationFormTests(TestCase):
         formset = DemandFormSet({**data, "d-1-month": "2027-02"}, prefix="d")
         self.assertTrue(formset.is_valid(), formset.errors)
         self.assertEqual(formset.rows()[0]["sources"], {"top": "bought"})
+
+    def test_deleted_lines_are_ignored(self):
+        can = CanFormat.objects.create(name="F", type="3P", status="active")
+        data = {"d-TOTAL_FORMS": 2, "d-INITIAL_FORMS": 0, "d-0-DELETE": "on",
+                "d-1-month": "2027-01", "d-1-can_format": can.pk, "d-1-cans": 10}
+        formset = DemandFormSet(data, prefix="d")  # first line left blank and deleted
+        self.assertTrue(formset.is_valid(), formset.errors)
+        self.assertEqual(len(formset.rows()), 1)
