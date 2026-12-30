@@ -15,7 +15,20 @@ h1{font-size:22px}h2{font-size:14px}a{color:var(--accent)}
 .sidebar h2{color:var(--text-muted);margin:18px 12px 4px;font-size:12px}
 .sidebar a{display:block;padding:7px 12px;border-radius:6px;color:var(--text-secondary);text-decoration:none}
 .sidebar a:hover{background:var(--bg-hover)}.sidebar a[aria-current]{background:var(--accent-dim);color:var(--accent);font-weight:600}
-.topbar{height:58px;border-bottom:1px solid var(--border);background:var(--bg-surface)}
+/* Top bar, mobile first: one row, 44px touch targets, icon buttons whose names stay readable to screen readers. */
+.topbar{display:flex;align-items:center;gap:8px;min-height:58px;padding:6px 12px;border-bottom:1px solid var(--border);background:var(--bg-surface)}
+.topbar-theme{display:flex;align-items:center;gap:8px;min-width:0;margin-inline-start:auto}
+.topbar .btn,.topbar .form-select{min-height:44px}
+.topbar .btn{flex:none;min-width:44px;white-space:nowrap;font-size:18px}
+.topbar .form-select{width:8.5rem;min-width:0;font-size:16px}
+.topbar-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(min-width:576px){
+.topbar{padding-inline:16px}
+.topbar .btn,.topbar .form-select{min-height:34px}
+.topbar .btn{min-width:34px;font-size:14px}
+.topbar .form-select{font-size:13px}
+.topbar .bx-menu,.topbar .bx-dock-left{font-size:18px}
+.topbar-label{position:static;width:auto;height:auto;overflow:visible;clip-path:none}}
 main{padding:24px 28px;min-width:0}@media(max-width:767px){main{padding:16px 12px}}
 .form-control,.form-select{background-color:var(--bg-surface);color:var(--text-primary);border-color:var(--border-strong);font-size:13px}
 .btn-primary{--bs-btn-bg:var(--accent);--bs-btn-border-color:var(--accent);--bs-btn-color:var(--on-accent);--bs-btn-hover-bg:var(--accent);--bs-btn-hover-color:var(--on-accent);--bs-btn-hover-border-color:var(--accent);--bs-btn-active-bg:var(--accent);--bs-btn-active-color:var(--on-accent)}
