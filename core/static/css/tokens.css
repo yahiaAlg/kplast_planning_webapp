@@ -185,3 +185,11 @@ dialog.quick-popup{width:min(720px,calc(100% - 24px))}
 [data-bs-theme=dark] .form-check-input:checked{background-color:var(--paint-used);border-color:var(--paint-used)}
 [data-bs-theme=dark] .sidebar a:hover:not([aria-current]){background:var(--bg-hover);color:var(--text-primary)}
 }
+
+/* Pager, mobile first: count on its own line, then 44px buttons. Paged rows still print. */
+.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;font-variant-numeric:tabular-nums}
+.pager[hidden]{display:none}
+.pager-count{flex-basis:100%;text-align:center;color:var(--text-secondary)}
+.pager .btn{min-height:44px;min-width:96px}
+@media(min-width:576px){.pager{justify-content:flex-end}.pager-count{flex-basis:auto;margin-inline-end:auto}.pager .btn{min-height:34px}}
+@media screen{tr.paged-out{display:none}}

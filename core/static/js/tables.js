@@ -1,5 +1,5 @@
 /* Sort buttons and a filter row on every table[data-table].
-   data-table="": the rows of the page are sorted and filtered here. A header without text, or with
+   data-table="": the rows of the page are sorted, filtered and paged (20 at a time) here. A header without text, or with
    data-nosort, gets no control; a cell's data-sort replaces its text for sorting.
    data-table="server": paginated list; the headers with data-col are sent to the server
    (core/tables.py) and only the rows and page links are replaced. */
@@ -80,8 +80,30 @@
       timer = setTimeout(apply, server ? 350 : 0);
     }
 
-    var none;
-    function applyHere() {
+    var none, current = 1, SIZE = 20, pager, range, place, previous, next;
+    function turn(by) { current += by; applyHere(true); }
+    function buildPager() {
+      pager = document.createElement("nav");
+      pager.className = "pager";
+      pager.setAttribute("aria-label", "Pages du tableau");
+      range = document.createElement("span");
+      range.className = "pager-count";
+      range.setAttribute("aria-live", "polite");
+      place = document.createElement("span");
+      previous = document.createElement("button");
+      next = document.createElement("button");
+      [[previous, "Précédent", -1], [next, "Suivant", 1]].forEach(function (b) {
+        b[0].type = "button";
+        b[0].className = "btn btn-sm btn-outline-secondary";
+        b[0].textContent = b[1];
+        b[0].addEventListener("click", function () { turn(b[2]); });
+      });
+      pager.append(range, previous, place, next);
+      (table.closest(".table-responsive") || table).after(pager);
+    }
+    // turning a page keeps it; a new sort or filter starts again at the first one
+    function applyHere(turning) {
+      if (!turning) current = 1;
       var wanted = inputs.map(function (c) { return {index: c.index, text: fold(c.input.value)}; })
         .filter(function (c) { return c.text; });
       var order = rows.slice(), index = Number(sort.replace("-", "")), down = sort.charAt(0) === "-";
@@ -90,12 +112,25 @@
         if (x === null || y === null) return (x === null) - (y === null);  // empty cells last
         return down ? compare(y, x) : compare(x, y);
       });
-      var shown = 0;
+      var found = order.filter(function (row) {
+        return wanted.every(function (c) { return fold(row.cells[c.index].textContent).indexOf(c.text) >= 0; });
+      });
+      var shown = found.length, pages = Math.max(1, Math.ceil(shown / SIZE));
+      current = Math.min(pages, Math.max(1, current));
+      var first = (current - 1) * SIZE, visible = found.slice(first, first + SIZE);
       order.forEach(function (row) {
-        row.hidden = !wanted.every(function (c) { return fold(row.cells[c.index].textContent).indexOf(c.text) >= 0; });
-        if (!row.hidden) shown++;
+        row.hidden = found.indexOf(row) < 0;
+        row.classList.toggle("paged-out", !row.hidden && visible.indexOf(row) < 0);
         body.append(row);
       });
+      if (pages > 1 && !pager) buildPager();
+      if (pager) {
+        pager.hidden = pages < 2;
+        range.textContent = (first + 1) + "–" + (first + visible.length) + " sur " + shown;
+        place.textContent = "Page " + current + " / " + pages;
+        previous.disabled = current === 1;
+        next.disabled = current === pages;
+      }
       if (!none) {
         none = body.insertRow();
         none.insertCell().colSpan = head.cells.length;
@@ -135,6 +170,8 @@
       }).catch(function () { location.assign(url); });
     }
     function apply() { if (server) applyThere(); else applyHere(); }
+
+    if (!server) applyHere();
 
     // the filter form above the list keeps the column sort and filters
     if (server) document.querySelectorAll('main form[method="get"]').forEach(function (form) {

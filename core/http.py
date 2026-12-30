@@ -70,7 +70,7 @@ def serve_upload(field_file: FieldFile) -> FileResponse:
     return response
 
 
-def paginate(request: HttpRequest, queryset: QuerySet[Any] | Sequence[Any], size: int = 50,
+def paginate(request: HttpRequest, queryset: QuerySet[Any] | Sequence[Any], size: int = 20,
              columns: Columns | None = None) -> dict[str, Any]:
     """page_obj, query (current filters, for page links) and column_filtered. `columns`
     enables sort and per-column filter (`core.tables`)."""
