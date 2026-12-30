@@ -10,6 +10,7 @@ from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.models import Group, User
 from django.core.exceptions import PermissionDenied
 from django.db import models
+from django.db.models import QuerySet
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.html import format_html
@@ -19,6 +20,7 @@ from core.admin_base import RoleAccess, RoleAdmin
 from core.forms import CompanyInformationForm
 from core.models import AuditLog, CompanyInformation, Profile
 from core.permissions import is_admin
+from core.unlock import JOURNAL, unlocked
 
 admin.site.site_header = admin.site.site_title = _("Découpe — administration")
 
@@ -108,12 +110,21 @@ class AuditLogAdmin(RoleAdmin):
     search_fields = ("=entity_id", "user__username")
     date_hierarchy = "at"
     can_add = False
+    actions = ()  # bulk delete is offered here
+    delete_view = admin.ModelAdmin.delete_view  # the journal has nothing depending on it
 
     def has_add_permission(self, request: HttpRequest, obj: object = None) -> bool:
         return False
 
-    def has_change_permission(self, request: HttpRequest, obj: object = None) -> bool:
-        return False
+    # The Administrator may edit and delete entries here; the application itself cannot.
+    def save_model(self, request: HttpRequest, obj: AuditLog, form: Any, change: bool) -> None:
+        with unlocked(JOURNAL):
+            obj.save()
 
-    def has_delete_permission(self, request: HttpRequest, obj: object = None) -> bool:
-        return False
+    def delete_model(self, request: HttpRequest, obj: AuditLog) -> None:
+        with unlocked(JOURNAL):
+            obj.delete()
+
+    def delete_queryset(self, request: HttpRequest, queryset: QuerySet[AuditLog]) -> None:
+        with unlocked(JOURNAL):
+            queryset.delete()

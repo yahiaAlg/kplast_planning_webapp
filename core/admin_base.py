@@ -1,6 +1,6 @@
 """Admin rights follow the role matrix (requirements §6), not Django model permissions;
-`is_staff` only opens the site. The Admin role may change and delete every record except the
-audit journal; deletions go through the application's confirmation page (core.records)."""
+`is_staff` only opens the site. The Admin role may change and delete every record; deletions go
+through the application's confirmation page (core.records), except for the audit journal."""
 from __future__ import annotations
 
 from typing import Any

@@ -24,3 +24,4 @@ def acting_as(user: User | AnonymousUser | None) -> Iterator[None]:
         yield
     finally:
         _actor.reset(token)
+journal_unlocked: ContextVar[bool] = ContextVar("journal_unlocked", default=False)  # core.unlock

@@ -1,6 +1,9 @@
+from django.core.exceptions import ValidationError
+from django.core.management import call_command
+from django.db import DatabaseError, connection, transaction
 from django.contrib import admin
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 
 from core.models import AuditLog, CompanyInformation
@@ -60,7 +63,7 @@ class AdminRoleTests(AdminPages, TestCase):
                         lambda a: a.edit_capability == "edit_reference")
         self.render_all(staff("purchasing"), lambda a: a.edit_capability == "edit_prices")
 
-    def test_admin_delete_is_confirmed_and_journal_stays_locked(self):
+    def test_admin_delete_is_confirmed_and_journal_is_editable(self):
         self.client.force_login(User.objects.create_superuser("boss", "b@x.dz", "x"))
         sheet = Sheet.objects.create(internal_id="D", nature="1", thickness=1, profile="rect",
                                      width=1, length=1)
@@ -68,8 +71,22 @@ class AdminRoleTests(AdminPages, TestCase):
             self.client.get(self.url(Sheet, "delete", sheet.pk)),
             reverse("core:record_delete", args=["refdata.sheet", sheet.pk]))
         entry = AuditLog.objects.first()
-        self.assertEqual(self.client.post(self.url(AuditLog, "change", entry.pk)).status_code,
-                         403)
+        data = {"user": "", "action": "x", "entity": entry.entity, "entity_id": "1",
+                "before": "null", "after": "null"}
+        self.assertEqual(self.client.post(self.url(AuditLog, "change", entry.pk), data).status_code,
+                         302)
+        self.assertEqual(AuditLog.objects.get(pk=entry.pk).action, "x")
+        with self.assertRaises(ValidationError):  # still locked outside the admin
+            AuditLog.objects.all().delete()
+        with self.assertRaises(DatabaseError), transaction.atomic(), connection.cursor() as c:
+            c.execute("DELETE FROM core_auditlog")
+        self.client.post(self.url(AuditLog, "delete", entry.pk), {"post": "yes"})
+        self.assertFalse(AuditLog.objects.filter(pk=entry.pk).exists())
+        self.client.post(self.url(AuditLog, "changelist"), {
+            "action": "delete_selected", "post": "yes",
+            "_selected_action": list(AuditLog.objects.values_list("pk", flat=True))})
+        self.assertFalse(AuditLog.objects.exists())
+
 
     def test_edit_applies_app_rules_and_versions(self):
         self.client.force_login(staff("methods"))
@@ -167,3 +184,11 @@ class AdminFormTests(AdminPages, TestCase):
             "source": "x", "effective_from": "01/12/2026", "status": "draft"})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(str(UnitPrice.objects.get().effective_from), "2026-12-01")
+
+
+class FlushTests(TransactionTestCase):  # PostgreSQL cannot TRUNCATE inside a TestCase
+    def test_flush_empties_the_journal(self):
+        User.objects.create_superuser("boss", "b@x.dz", "x")
+        self.assertTrue(AuditLog.objects.exists())
+        call_command("flush", interactive=False, verbosity=0)
+        self.assertFalse(AuditLog.objects.exists())

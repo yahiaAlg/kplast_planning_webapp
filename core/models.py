@@ -11,6 +11,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
+from core.context import journal_unlocked
+
 USER = settings.AUTH_USER_MODEL
 
 
@@ -140,11 +142,15 @@ class PurgeLock(models.Model):
 
 
 class AppendOnlyQuerySet(models.QuerySet):
-    def update(self, **kwargs: Any) -> NoReturn:
-        raise ValidationError(_("Le journal d'audit est en ajout seul."))
+    def update(self, **kwargs: Any) -> int:
+        if not journal_unlocked.get():
+            raise ValidationError(_("Le journal d'audit est en ajout seul."))
+        return super().update(**kwargs)
 
-    def delete(self) -> NoReturn:
-        raise ValidationError(_("Le journal d'audit est en ajout seul."))
+    def delete(self) -> tuple[int, dict[str, int]]:
+        if not journal_unlocked.get():
+            raise ValidationError(_("Le journal d'audit est en ajout seul."))
+        return super().delete()
 
 
 class AuditLog(models.Model):
@@ -163,9 +169,11 @@ class AuditLog(models.Model):
         indexes = [models.Index(fields=["entity", "entity_id"])]
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        if not self._state.adding:
+        if not self._state.adding and not journal_unlocked.get():
             raise ValidationError(_("Le journal d'audit est en ajout seul."))
         super().save(*args, **kwargs)
 
-    def delete(self, *args: Any, **kwargs: Any) -> NoReturn:
-        raise ValidationError(_("Le journal d'audit est en ajout seul."))
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
+        if not journal_unlocked.get():
+            raise ValidationError(_("Le journal d'audit est en ajout seul."))
+        return super().delete(*args, **kwargs)
