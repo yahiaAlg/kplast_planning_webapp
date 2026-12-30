@@ -9,7 +9,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 
 from cutting.drawing import render_simple
-from cutting.explain import simple_figures, simple_table
+from cutting.explain import simple_explain, simple_figures, simple_table
 
 
 # The workbook's words for what is typed. A flan's "Longueur" is Hw per can, its "Largeur" BBL.
@@ -51,5 +51,6 @@ def simple_view(snapshot: Mapping[str, Any], title: str, grey: bool = False) -> 
     computed = snapshot["plan"]["data_status"] == "computed"
     return {"svg": mark_safe(render_simple(snapshot, title, grey)),  # render_simple escapes its text
             "figures": simple_figures(snapshot), "table": simple_table(snapshot),
+            "explain": simple_explain(snapshot),
             "status": _("Calculé, non vérifié sur plan") if computed
             else _("Vérifié sur plan technique")}

@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% load records %}
 {% block title %}{{ job.number }} · Découpe{% endblock %}
-{% block scripts %}{% load static %}{% if simple %}<script src="{% static 'js/simple.js' %}"></script>{% elif plan %}<script src="{% static 'js/viewport.js' %}"></script><script src="{% static 'js/explain.js' %}"></script>{% endif %}{% endblock %}
+{% block scripts %}{% load static %}{% if simple %}<script src="{% static 'js/simple.js' %}"></script><script src="{% static 'js/explain.js' %}"></script>{% elif plan %}<script src="{% static 'js/viewport.js' %}"></script><script src="{% static 'js/explain.js' %}"></script>{% endif %}{% endblock %}
 {% block content %}<div class="d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="mb-0">{{ job.number }} · rév. {{ revision.rev }}</h1><span class="me-auto">{% include "cutting/_status.html" with s=job.status label=job.get_status_display %}</span>
 {% if can_edit %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'cutting:job_edit' job.pk %}"><i class="bx bx-edit-alt" aria-hidden="true"></i> Modifier</a>{% endif %}{% if can_revise %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'cutting:job_revise' job.pk %}"><i class="bx bx-plus" aria-hidden="true"></i> Nouvelle révision</a>{% endif %} {% if can_unblock %}<a class="btn btn-sm btn-outline-danger" href="{% url 'cutting:job_unblock' job.pk %}">Débloquer</a>{% endif %}{% record_actions job %}</div>
 {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}

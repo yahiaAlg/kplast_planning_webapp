@@ -202,17 +202,19 @@
     if (parent === "layer-trim" && !geometry.flans.length) return ["Chute de rive", [canvas.names.edge_trim], "edge_trim"];
     return null;
   }
-  svg.addEventListener("pointermove", function (e) {
+  if (!view.region) svg.addEventListener("pointermove", function (e) {
     if (e.buttons) return hide();
     var found = under(e.target);
     if (found) hint(found[0], found[1], e.clientX, e.clientY); else hide();
   });
-  svg.addEventListener("pointerleave", hide);
+  if (!view.region) svg.addEventListener("pointerleave", hide);
   view.host.addEventListener("wheel", hide, {passive: true});
   window.addEventListener("scroll", hide, {passive: true});
-  svg.addEventListener("click", function (e) {
-    var found = !view.dragged() && under(e.target);
-    if (found && found[2] && open !== found[2]) show(found[2]);
+  (view.region ? view.host : svg).addEventListener("click", function (e) {
+    if (view.dragged()) return;
+    var found = view.region ? null : under(e.target);
+    var key = view.region ? view.region(e) : found && found[2];
+    if (key && cards[key] && open !== key) show(key);
   });
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape") return;

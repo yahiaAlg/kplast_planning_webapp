@@ -9,15 +9,15 @@
   var pieces = Array.from(svg.querySelectorAll(".piece")), chosen = null, lit = null, current = -1;
   svg.querySelectorAll(".piece title").forEach(function (t) { t.remove(); }); // no second, native tooltip
 
-  var tip = document.createElement("div");
-  tip.id = "tip"; tip.setAttribute("role", "tooltip"); tip.hidden = true;
-  tip.style.pointerEvents = "none";
-  document.body.appendChild(tip);
+  var tip = document.getElementById("tip");
+  svg.querySelectorAll(":scope > title").forEach(function (t) { t.remove(); }); // it covered the popover
 
   function figures(pattern) {
-    return Array.from(document.querySelectorAll(".simple-figures > div")).filter(function (d) {
-      return pattern.test(d.querySelector("dt").textContent);
-    }).map(function (d) { return d.querySelector("dt").textContent + " : " + d.querySelector("dd").textContent.trim(); });
+    return Array.from(document.querySelectorAll(".simple-figures .fact")).filter(function (d) {
+      return pattern.test(d.querySelector(".fact-name").textContent);
+    }).map(function (d) {
+      return d.querySelector(".fact-name").textContent + " : " + d.querySelector(".fact-value").textContent.trim();
+    });
   }
   function inside(selector, p) {
     return Array.from(svg.querySelectorAll(selector)).some(function (el) {
@@ -75,6 +75,23 @@
     draw();
   }
   function pan(dx, dy) { box[0] += dx; box[1] += dy; draw(); }
+
+  function zoomTo(x, y, w, h) {
+    var zoom = Math.min(MAX, Math.max(1, Math.min(drawn[2], drawn[3]) / 12 / Math.min(w, h)));
+    var width = drawn[2] / zoom, height = drawn[3] / zoom;
+    box = [x + w / 2 - width / 2, y + h / 2 - height / 2, width, height];
+    draw();
+  }
+  /* The card a click on the plan opens: the soudure band or the waste. */
+  function region(e) {
+    var at = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    if (inside("#layer-reserved rect", at)) return "f_soudure";
+    if (e.target.classList.contains("piece")) return null;
+    return svg.querySelector("#layer-sheet polygon").isPointInFill(at) ? "f_waste" : null;
+  }
+  /* For explain.js: the formula cards and the colouring. The popovers on the plan stay here. */
+  window.PlanView = {svg: svg, host: host, geometry: JSON.parse(document.getElementById("geometry").textContent),
+    draw: draw, fit: fit, zoomTo: zoomTo, region: region, dragged: function () { return moved >= 5; }};
 
   var actions = {"in": function () { zoomBy(1.4); }, out: function () { zoomBy(1 / 1.4); }, fit: fit};
   document.querySelectorAll("[data-zoom]").forEach(function (b) { b.addEventListener("click", actions[b.dataset.zoom]); });

@@ -4,6 +4,7 @@ Reads a revision's snapshot only (NFR-03). Stored results are shown as they are;
 here (mass shares, the four margins of a flan sheet) is for display and is never saved."""
 from __future__ import annotations
 
+import re
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Any, Mapping
 
@@ -494,3 +495,128 @@ def simple_figures(snapshot: Mapping[str, Any]) -> list[dict[str, str]]:
              figure("waste_mass", _("Chute par feuille"),
                     num(p.kg(total - p.areas["product"]), 3), "kg")]
     return rows
+
+
+SIMPLE_ICONS = {
+    "can_height": "bx-ruler", "thickness": "bx-layer", "width": "bx-move-horizontal",
+    "coil_width": "bx-cylinder", "margins": "bx-border-outer", "length": "bx-move-vertical",
+    "density": "bx-atom", "area": "bx-shape-square", "sheet_mass": "bx-dumbbell",
+    "flan_length": "bx-move-horizontal", "flan_width": "bx-move-vertical", "band": "bx-link",
+    "overlap": "bx-intersect", "diameter": "bx-circle", "count": "bx-grid-alt",
+    "sheets": "bx-copy", "mass": "bx-dumbbell", "utilization": "bx-pie-chart-alt-2"}
+
+
+def simple_explain(snapshot: Mapping[str, Any]) -> dict[str, Any]:
+    """The formula cards of the simplified page: one per row of the table and per large figure.
+    The technical cards are reused, with the workbook's words in place of the symbols."""
+    p, full = _Plan(snapshot), explain(snapshot)
+    base: dict[str, Card] = full["cards"]
+    sheet, product = p.refs["sheet"], p.refs["product"]
+    cans = int(product.get("cans_per_blank") or 1) if p.flans else 1
+    total, used = p.areas["sheet"], p.areas["product"]
+    words = {
+        "SW": _("largeur feuille"), "SL": _("longueur feuille"),
+        "Hw": _("longueur flan double") if cans > 1 else _("longueur flan"),
+        "BBL": _("largeur flan"), "T1": _("marge de côté"), "T2": _("marge de tête"),
+        "Ws": _("longueur moyenne"), "H": _("largeur feuille"), "D": _("diamètre"),
+        "b": _("bande")}
+    symbols = re.compile(r"\b(" + "|".join(words) + r")\b")
+
+    def plain(text: str) -> str:
+        return symbols.sub(lambda m: words[m[1]], text)
+
+    def reuse(key: str, title: str, **changes: Any) -> Card:
+        card = {**base[key], "title": title, **changes}
+        card["steps"] = [[plain(s[0]), plain(s[1]), *s[2:]] for s in card.get("steps") or []]
+        card["note"] = plain(card.get("note") or "")
+        return card
+
+    def card(title: str, summary: str, paint: str, steps: list[list[str]] | None = None,
+             note: str = "", dims: list[str] | None = None) -> Card:
+        return {"title": title, "summary": summary, "paint": paint, "steps": steps or [],
+                "note": note, "dims": dims or []}
+
+    cards: dict[str, Card] = {}
+    rows = [{**r, "icon": SIMPLE_ICONS[r["key"]]} for r in simple_table(snapshot)]
+    for r in rows:
+        key, label, value = r["key"], r["label"], f"{r['value']} {r['unit']}".strip()
+        said = f"{label} = {value}"
+        if key in ("can_height", "coil_width", "margins"):
+            cards[key] = card(label, said, "blanks" if key == "can_height" else "sheet",
+                              note=_("Donnée reprise telle quelle, sans calcul."))
+        elif key == "thickness":
+            cards[key] = card(label, said, "sheet", note=_("Nuance %(grade)s.")
+                              % {"grade": sheet["grade"]})
+        elif key == "width":
+            cards[key] = card(label, said, "sheet", dims=["SW", "H", "W"],
+                              note=_("Côté de la feuille montré sur le plan."))
+        elif key == "length":
+            cards[key] = card(label, said, "sheet", dims=["SL", "Ws", "L"], note=r["hint"])
+        elif key == "density":
+            cards[key] = card(label, said, "sheet", note=_("Valeur fixe pour l’acier."))
+        elif key == "area":
+            first = base["sheet"]["steps"][0]
+            cards[key] = reuse("sheet", label, summary=said, note="", steps=[
+                first, [_("En m²"), "mm² / 1 000 000", f"{num(total, 0)} / 1 000 000", value]])
+        elif key == "sheet_mass":
+            cards[key] = reuse("sheet", label, summary=said, note="",
+                               steps=[p.mass_formula(total, _("Masse d’une feuille"))])
+        elif key == "flan_length":
+            steps = [[_("Par boîte"), _("flan double / boîtes"),
+                      f"{num(p.dims['Hw'])} / {cans}", value]] if cans > 1 else []
+            cards[key] = card(label, said, "blanks", steps, dims=["Hw"])
+        elif key == "flan_width":
+            cards[key] = card(label, said, "blanks", dims=["BBL"])
+        elif key == "band":
+            cards[key] = reuse("welding", label)
+        elif key == "overlap":
+            lap = D(str(product["overlap_info"]))
+            area = p.count * lap * p.dims["Hw"]
+            cards[key] = card(label, said, "welding", [
+                [_("Surface"), plain("N × O × Hw"),
+                 f"{p.count} × {num(lap)} × {num(p.dims['Hw'])}", f"{num(area, 0)} mm²"],
+                p.mass_formula(area, _("Masse par feuille"))],
+                _("Le recouvrement est compris dans la bande de soudure."))
+        elif key == "diameter":
+            cards[key] = reuse("product", label, summary=said)
+        elif key == "count":
+            extra = {}
+            if cans > 1:
+                extra = {"summary": f"{p.count} × {cans} = {value}", "steps": [
+                    *base["pieces"]["steps"],
+                    [_("Par boîte"), _("flans × boîtes"), f"{p.count} × {cans}", value]]}
+            cards[key] = reuse("pieces", label, **extra)
+        else:  # sheets, mass, utilization
+            cards[key] = reuse(key, label)
+
+    figures = simple_figures(snapshot)
+    shown = {f["key"]: f"{f['value']} {f['unit']}".strip() for f in figures}
+    waste_card = "trim" if p.flans else "utilization"
+    for f in figures:
+        key, label, value = f["key"], f["label"], shown[f["key"]]
+        said = f"{label} = {value}"
+        if key == "count":
+            found = {**cards["count"], "title": label}
+        elif key == "net":
+            steps = [[label, _("utilisation − soudure"),
+                      f"{num(p.result['utilization_pct'], 2)} % − {shown['soudure']}", value]
+                     ] if "soudure" in shown else []
+            found = card(label, said, "blanks", steps)
+        elif key == "soudure":
+            found = reuse("welding", label, summary=said, steps=[
+                [label, _("soudure / feuille × 100"),
+                 f"{num(p.areas['welding_reserved'], 0)} / {num(total, 0)} × 100", value]])
+        elif key == "overlap":
+            found = {**cards["overlap"], "title": label, "summary": said}
+        elif key == "waste":
+            found = reuse(waste_card, label, summary=said, steps=[
+                [label, _("(feuille − produit) / feuille × 100"),
+                 f"({num(total, 0)} − {num(used, 0)}) / {num(total, 0)} × 100", value]])
+        else:  # waste_mass
+            found = card(label, said, "waste" if p.flans else "usage",
+                         [p.mass_formula(total - used, label)])
+        cards["f_" + key] = found
+
+    return {"rows": rows, "cards": cards, "plan": full["plan"],
+            "figures": [{**f, "key": "f_" + f["key"], "part": f["key"] == "overlap"}
+                        for f in figures]}
