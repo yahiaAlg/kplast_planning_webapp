@@ -1171,3 +1171,53 @@ th[aria-sort="descending"] i {
 .material-found .btn {
   min-height: 44px;
 }
+.suggest-anchor {
+  position: relative;
+}
+.suggest-list {
+  position: absolute;
+  inset: 4px 0 auto;
+  z-index: 1020;
+  max-height: min(55vh, 340px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  text-align: start;
+  font-size: 13px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+}
+.suggest-list li {
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+.suggest-list li[role="option"] {
+  cursor: pointer;
+}
+.suggest-list li[role="option"]:hover,
+.suggest-list li[aria-selected="true"] {
+  background: var(--bg-hover);
+}
+.suggest-list li[aria-selected="true"] {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.suggest-differs,
+.suggest-none {
+  color: var(--text-secondary);
+}
+.suggest-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+.suggest-row .btn {
+  min-height: 44px;
+}

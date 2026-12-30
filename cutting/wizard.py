@@ -58,7 +58,7 @@ from engine.balance import count_check, quantities
 from engine.defaults import CANS_PER_BLANK, RESERVE_BAND, WELD_OVERLAP
 from engine.numbers import ceil
 from refdata import lists
-from refdata.forms import MaterialFilterForm
+from refdata.forms import MaterialFilterForm, TypedLength
 from refdata.models import PsfEntry, RawMaterial, Sheet
 from refdata.specs import sheet_spec
 
@@ -80,9 +80,24 @@ class MaterialForm(BootstrapMixin, forms.Form):
         label=_("Matière première"))
 
 
+def _decimal_box() -> forms.TextInput:
+    """A text box, so that a comma or a point reaches the server; no browser history over the
+    suggestions."""
+    return forms.TextInput(attrs={"inputmode": "decimal", "autocomplete": "off"})
+
+
 def _length(label: Any) -> forms.DecimalField:
-    return forms.DecimalField(label=label, required=False, min_value=0, max_digits=9,
-                              decimal_places=3)
+    return TypedLength(label=label, required=False, min_value=0, max_digits=9,
+                       decimal_places=3, widget=_decimal_box())
+
+
+def _points(data: Any) -> Any:
+    """The posted data with a point in the decimal values: what the session keeps and reads."""
+    data = data.copy()
+    for name, field in {**DimensionsForm.base_fields, **TypedForm.base_fields}.items():
+        if isinstance(field, forms.DecimalField) and name in data:
+            data[name] = data[name].strip().replace(",", ".")
+    return data
 
 
 class DimensionsForm(BootstrapMixin, forms.Form):
@@ -156,8 +171,8 @@ class DimensionsForm(BootstrapMixin, forms.Form):
 
 
 def _required_length(label: Any) -> forms.DecimalField:
-    return forms.DecimalField(label=label, min_value=Decimal("0.001"), max_digits=9,
-                              decimal_places=3)
+    return TypedLength(label=label, min_value=Decimal("0.001"), max_digits=9,
+                       decimal_places=3, widget=_decimal_box())
 
 
 class TypedForm(DimensionsForm):
@@ -221,7 +236,8 @@ def _entry(pk: Any) -> PsfEntry | None:
 
 def switch_mode(request: HttpRequest, fields: Any, key: str) -> None:
     """The switch on a dimension form: what was typed is kept, unchecked, as stored figures."""
-    typed: dict[str, Any] = {name: request.POST.get(name, "") for name in fields}
+    posted = _points(request.POST)
+    typed: dict[str, Any] = {name: posted.get(name, "") for name in fields}
     if is_simple(request.user):
         typed = convert(typed, show=False)
     if save_display_mode(request.user, request.POST["display_mode"]):
@@ -271,7 +287,7 @@ def typed_step(request: HttpRequest) -> HttpResponse:
     simple = is_simple(request.user)
     stored = request.session.get(TYPED)
     wanted = (request.POST if posted else request.GET).get("material", "")
-    data: Any = request.POST if posted else None
+    data: Any = _points(request.POST) if posted else None
     if not posted and wanted and stored:
         data = convert(stored, show=True) if simple else stored
     form = TypedForm(data, initial=stored, simple=simple)
@@ -280,7 +296,7 @@ def typed_step(request: HttpRequest) -> HttpResponse:
     error = ""
     if data is not None and form.is_valid():
         if posted:
-            typed = {name: request.POST.get(name, "") for name in form.fields}
+            typed = {name: data.get(name, "") for name in form.fields}
             request.session[TYPED] = convert(typed, show=False) if simple else typed
         found = entries.find_materials(form.dimensioning)
         chosen = [s for s in found if str(s.material.pk) == wanted] if wanted else found
@@ -391,10 +407,11 @@ def dimensions_step(request: HttpRequest) -> HttpResponse:
         return redirect("cutting:wizard_dimensions")
     simple = is_simple(request.user)
     draft = request.session.pop(DRAFT, None) if request.method == "GET" else None
-    form = DimensionsForm(request.POST or None, material=material, simple=simple,
+    data = _points(request.POST) if request.method == "POST" else None
+    form = DimensionsForm(data, material=material, simple=simple,
                           initial=draft or state.get("dimensions"))
-    if request.method == "POST" and form.is_valid():
-        typed = {k: request.POST.get(k, "") for k in form.fields}
+    if data is not None and form.is_valid():
+        typed = {k: data.get(k, "") for k in form.fields}
         _save(request, dimensions=convert(typed, show=False) if simple else typed)
         return redirect("cutting:wizard_check")
     bundle = material.supply_form == RawMaterial.SupplyForm.BUNDLE

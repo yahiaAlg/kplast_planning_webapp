@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Dimensions · Découpe{% endblock %}
 {% block content %}{% include "cutting/_steps.html" %}<h1 class="mb-1">Saisir les dimensions (mm)</h1><p class="mb-3">{{ material }}{% if sheet %} · feuille {{ sheet.length.normalize }} × {{ sheet.width.normalize }} mm, fixée par le fardeau{% endif %}</p>
-<form method="post" class="panel" id="dimensions" novalidate>{% csrf_token %}{% include "_mode_in_form.html" %}{{ form.non_field_errors }}<div class="row">{% for field in form %}<div class="col-sm-6 col-lg-4" data-name="{{ field.name }}">{% include "refdata/_field.html" %}</div>{% endfor %}</div>
+<form method="post" class="panel" id="dimensions" data-suggest="{% url 'calc_api:psf_suggest' %}" novalidate>{% csrf_token %}{% include "_mode_in_form.html" %}{{ form.non_field_errors }}<div class="row">{% for field in form %}<div class="col-sm-6 col-lg-4" data-name="{{ field.name }}">{% include "refdata/_field.html" %}</div>{% endfor %}</div>
 <p class="form-text">Une réserve de soudure ou un nombre de boîtes par flan laissé vide prend la valeur par défaut.</p>
+<div id="picked" class="alert alert-info" role="status" hidden></div>
 <div id="live-check" role="status" data-url="{% url 'calc_api:psf_check' %}" data-material="{{ material.pk }}" hidden></div>
 <button class="btn btn-primary">Vérifier <i class="bx bx-right-arrow-alt" aria-hidden="true"></i></button> {% if sheet %}<a class="btn btn-outline-secondary" href="{% url 'cutting:wizard_bundle' material.pk %}">Pièces par feuille de ce fardeau</a>{% endif %}</form>{% endblock %}
-{% block scripts %}{% include "cutting/_shape_script.html" %}{% load static %}<script src="{% static 'js/codecheck.js' %}"></script>{% endblock %}
+{% block scripts %}{% include "cutting/_shape_script.html" %}{% load static %}<script src="{% static 'js/codecheck.js' %}"></script><script src="{% static 'js/suggest.js' %}"></script>{% endblock %}

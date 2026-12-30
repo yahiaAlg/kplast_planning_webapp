@@ -211,3 +211,50 @@ def closest_sizes(thickness: Decimal | None, width: Decimal | None, sizes: Itera
     if thickness is None and width is None:
         return []
     return sorted(set(sizes), key=gap)[:limit]
+
+
+# --- Entries proposed while dimensions are typed (update 3.5) --------------------------------
+SUGGESTED = ("flan_height", "flan_length", "diameter", "can_height", "sheet_length")
+NEAR = Decimal("0.1")  # relative gap beyond which a value that is not a prefix is not proposed
+
+
+def plain(value: object) -> str:
+    """A value as it would be typed, with a point and no trailing zeros."""
+    return f"{value.normalize():f}" if isinstance(value, Decimal) else str(value)
+
+
+def matching(typed: DimensionSet,
+             entries: Iterable[tuple[Hashable, DimensionSet]]) -> list[Hashable]:
+    """Keys of every entry the complete typed set matches within tolerance."""
+    return [key for key, known in entries if _is_match(typed, known)]
+
+
+@precise
+def suggest(typed: DimensionSet, entries: Iterable[tuple[Hashable, DimensionSet]], field: str,
+            text: str, limit: int = 5) -> list[Hashable]:
+    """Keys of the entries to propose while `field` is typed as `text`; `typed` is partial
+    (None: not typed). Only the typed steel. An entry qualifies when its value of `field`
+    starts with the text, or is within NEAR of the typed number. Order: same part, same sheet,
+    prefix before close value, then the smallest relative gaps."""
+    text = text.strip().replace(",", ".")
+    if not text:
+        return []
+    number = getattr(typed, field)
+    ranked = []
+    for key, known in entries:
+        value = getattr(known, field)
+        if known.nature != typed.nature or value is None:
+            continue
+        prefix = plain(value).startswith(text)
+        if not prefix and (number is None or abs(value - number) > NEAR * abs(value)):
+            continue
+        other_sheet = any(
+            name != field and getattr(typed, name) is not None
+            and not _within(name, getattr(typed, name), getattr(known, name)) for name in SHEET)
+        gap = Decimal(0)
+        for name in NUMERIC:
+            a, b = getattr(typed, name), getattr(known, name)
+            if a is not None:
+                gap += Decimal(1) if b is None else Decimal(abs(a - b)) / (abs(b) or 1)
+        ranked.append(((known.part != typed.part, other_sheet, not prefix, gap), key))
+    return [key for _, key in sorted(ranked, key=lambda r: r[0])[:limit]]

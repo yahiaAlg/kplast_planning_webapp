@@ -247,6 +247,44 @@ class BundleAndSoudureTests(unittest.TestCase):
                                  f"Fer {steel} Nu B 0,{thickness[1:]}x{width}mm")
 
 
+class SuggestTests(unittest.TestCase):  # update 3.5, S4
+    @staticmethod
+    def typed(**values):
+        base = dict(nature="1", thickness=None, sheet_width=None, sheet_length=None,
+                    part="body", diameter=None, can_height=None)
+        return DimensionSet(**{**base, **{k: D(v) if isinstance(v, str) and k not in
+                                          ("nature", "part") else v
+                                          for k, v in values.items()}})
+
+    def found(self, field, text, entries=ENTRIES, **values):
+        return match.suggest(self.typed(**values), entries, field, text)
+
+    def test_prefix_first_then_the_smallest_gap(self):
+        entries = [("near", body("101", "105.1", "164")), ("long", body("101", "105.1", "165.54"))]
+        self.assertEqual(self.found("flan_length", "165", entries, flan_length="165"),
+                         ["long", "near"])
+        self.assertEqual(self.found("flan_height", "105,1", flan_height="105.1")[0], "h101")
+
+    def test_same_part_and_sheet_come_first(self):
+        self.assertEqual(self.found("flan_length", "229", flan_length="229",
+                                    sheet_width="996"), ["h106", "h101"])
+        entries = [("disc", disc(73, "88.6")), ("body", H101)]
+        self.assertEqual(self.found("diameter", "73", entries, diameter="73"), ["body", "disc"])
+
+    def test_other_steel_far_values_and_empty_text_give_nothing(self):
+        self.assertEqual(self.found("flan_length", "229", nature="2", flan_length="229"), [])
+        self.assertEqual(self.found("flan_length", "400", flan_length="400"), [])
+        self.assertEqual(self.found("flan_length", " "), [])
+        self.assertEqual(self.found("can_height", "73", [("end52", END52)]), [])
+
+    def test_at_most_five(self):
+        entries = [(n, body(str(100 + n), "105.1", "229.97")) for n in range(8)]
+        self.assertEqual(self.found("can_height", "10", entries), [0, 1, 2, 3, 4])
+
+    def test_every_match_is_counted(self):
+        self.assertEqual(match.matching(H101, ENTRIES + [("twin", H101)]), ["h101", "twin"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

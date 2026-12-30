@@ -91,21 +91,21 @@ Raw material (step 1)
       wizard is not left).
 
 Dimensions (step 2 and direct entry)
-- [ ] S4. Suggestion engine (`engine/match.py`, pure, tested): rank live entries against a partial
+- [x] S4. Suggestion engine (`engine/match.py`, pure, tested): rank live entries against a partial
       set of values (prefix of the typed text first, then smallest relative gap), same sheet and
       part first, at most 5.
-- [ ] S5. JSON endpoint for it that accepts incomplete input (`psf_check` answers 400 until the
+- [x] S5. JSON endpoint for it that accepts incomplete input (`psf_check` answers 400 until the
       set is complete).
-- [ ] S6. Suggestion list under Hw, BBL, diameter, can height and sheet length: entry code,
+- [x] S6. Suggestion list under Hw, BBL, diameter, can height and sheet length: entry code,
       values, and what differs. Mouse, touch and keyboard (arrows, Enter, Escape).
-- [ ] S7. Picking a suggestion fills the empty dimension fields, including soudure reserve,
+- [x] S7. Picking a suggestion fills the empty dimension fields, including soudure reserve,
       overlap and cans per blank. A field already typed with another value is shown as a
       difference, with a button to replace it.
-- [ ] S8. Exact match ("Entrée trouvée"): fill the empty reserve and overlap fields from the entry
+- [x] S8. Exact match ("Entrée trouvée"): fill the empty reserve and overlap fields from the entry
       and mark them as auto-filled.
-- [ ] S9. No candidate ("Nouvelle codification"): explain, and add "Créer cette entrée", which
+- [x] S9. No candidate ("Nouvelle codification"): explain, and add "Créer cette entrée", which
       continues to the existing check and confirmation steps.
 
 Verification
-- [ ] S10. Tests (ranking, endpoints, permissions, bundle articles, simplified mode), browser check
+- [x] S10. Tests (ranking, endpoints, permissions, bundle articles, simplified mode), browser check
       at phone and desktop widths, package.

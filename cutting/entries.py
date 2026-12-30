@@ -172,6 +172,24 @@ def check_code(d: Dimensioning) -> match.CheckResult:
     return _check(_typed(d, _sheet_for(d)))
 
 
+def live_check(d: Dimensioning, direct: bool) -> tuple[match.DimensionSet, match.CheckResult, bool]:
+    """For the check while typing: (typed values as compared, result, whether exactly one
+    entry matches). `direct`: typed without an article, `d.material` is not saved."""
+    check_inputs(d)
+    if direct:
+        profile = d.profile or (Sheet.Profile.RECT if d.part == "body" else Sheet.Profile.SCROLL)
+        scroll = profile == Sheet.Profile.SCROLL
+        sheet = Sheet(profile=profile, **{
+            "height" if scroll else "width": Decimal(d.material.width),
+            "mean_width" if scroll else "length": d.sheet_length})
+    else:
+        sheet = _sheet_for(d)
+    typed = _typed(d, sheet)
+    result = _check(typed)
+    single = result.kind == match.MATCH and len(match.matching(typed, _saved_sets())) == 1
+    return typed, result, single
+
+
 def closest_entry(d: Dimensioning) -> tuple[match.DimensionSet, PsfEntry | None, bool]:
     """For the confirmation of a new entry (FS §10.2): (typed values as compared, closest
     saved entry, whether one now matches)."""

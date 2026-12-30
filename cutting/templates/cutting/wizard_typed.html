@@ -3,9 +3,11 @@
 {% block content %}{% include "cutting/_steps.html" %}<h1 class="mb-1">Saisir les dimensions (mm)</h1>
 <p class="mb-3">La matière est retrouvée d’après la feuille saisie. La largeur est la largeur utile, sans marges. <a href="{% url 'cutting:wizard_material' %}">Choisir d’abord la matière</a> · <a href="{% url 'cutting:entry_list' %}">Choisir dans l’historique</a></p>
 {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
-<form method="post" action="{% url 'cutting:wizard_typed' %}" class="panel mb-3" id="dimensions" novalidate>{% csrf_token %}{% include "_mode_in_form.html" %}{{ form.non_field_errors }}<div class="row">{% for field in form %}<div class="col-sm-6 col-lg-4" data-name="{{ field.name }}">{% include "refdata/_field.html" %}</div>{% endfor %}</div>
+<form method="post" action="{% url 'cutting:wizard_typed' %}" class="panel mb-3" id="dimensions" data-suggest="{% url 'calc_api:psf_suggest' %}" novalidate>{% csrf_token %}{% include "_mode_in_form.html" %}{{ form.non_field_errors }}<div class="row">{% for field in form %}<div class="col-sm-6 col-lg-4" data-name="{{ field.name }}">{% include "refdata/_field.html" %}</div>{% endfor %}</div>
 <p class="form-text">Une réserve de soudure ou un nombre de boîtes par flan laissé vide prend la valeur par défaut.</p>
+<div id="picked" class="alert alert-info" role="status" hidden></div>
+<div id="live-check" role="status" data-url="{% url 'calc_api:psf_check' %}" hidden></div>
 <button class="btn btn-primary">Vérifier <i class="bx bx-right-arrow-alt" aria-hidden="true"></i></button>
 {% if candidates %}<h2 class="h5 mt-4">Plusieurs matières donnent cette feuille : choisissez</h2><div class="d-flex flex-column align-items-start gap-2">{% for s in candidates %}<button class="btn btn-outline-secondary text-start" name="material" value="{{ s.material.pk }}">{{ s.material }} · {{ s.size.0.normalize }} × {{ s.size.1.normalize }} mm</button>{% endfor %}</div>{% endif %}</form>
 {% if add %}<div class="alert alert-warning"><p class="mb-2">Aucune matière enregistrée ne donne cette feuille. Ajoutez-la avec les valeurs saisies :</p><a class="btn btn-sm btn-primary" href="{{ add.coil }}">Ajouter en bobine</a> <a class="btn btn-sm btn-outline-secondary" href="{{ add.bundle }}">Ajouter en fardeau</a></div>{% endif %}{% endblock %}
-{% block scripts %}{% include "cutting/_shape_script.html" %}{% endblock %}
+{% block scripts %}{% load static %}{% include "cutting/_shape_script.html" %}<script src="{% static 'js/codecheck.js' %}"></script><script src="{% static 'js/suggest.js' %}"></script>{% endblock %}

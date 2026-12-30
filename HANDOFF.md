@@ -1052,3 +1052,16 @@ Not run: PostgreSQL. No migration. S4-S10 wait for review.
 - "Filtrer" is unchanged (exact width); with the script, the 1 mm search runs again after it.
 - Seed data: ECCS coil 870 is 0,16 mm but named "0,19x870mm". Confirm which is right.
 - Checked in Chromium (temporary test, removed): 1366 px light, 390 px dark, no script.
+
+## Update 3.5, S4-S10: entries proposed while dimensions are typed (30/12/2026). 3.5 is complete
+373 tests pass on SQLite; no migration. Not run: PostgreSQL, a real phone.
+- POST `/api/v1/psf/suggest/` (roles that create jobs), `engine.match.{suggest,matching}`,
+  `cutting/smart.py`, `cutting.entries.live_check`, `core/static/js/{suggest,codecheck}.js`.
+- `psf/check/` also takes the direct entry (no `material`) and returns `fill` on a single exact
+  match, `searched` and `can_create` on a new codification.
+- Step 2 and direct entry decimals are text boxes; the views store a point (`wizard._points`).
+- Choices: a value is proposed when it starts with the text or is within 10 % of it
+  (`match.NEAR`); picking completes the box being typed in only when its text begins the value;
+  margins "Aucune" left untouched counts as empty; an exact match never refills a box emptied
+  by hand.
+- Checked in Chromium (temporary test, removed): 1366 px light, 390 px dark with touch.

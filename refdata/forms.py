@@ -563,7 +563,7 @@ class PsfParseForm(_PsfTargetForm):
 
 # --- Raw material articles (FS §6.3) ------------------------------------------
 
-class _TypedLength(forms.DecimalField):
+class TypedLength(forms.DecimalField):
     """Typed with a decimal comma or point, so not a browser number box."""
 
     def to_python(self, value: Any) -> Decimal | None:  # type: ignore[override]  # stubs: int
@@ -571,7 +571,7 @@ class _TypedLength(forms.DecimalField):
 
 
 def _filter_length(label: Any) -> forms.DecimalField:
-    return _TypedLength(label=label, required=False, min_value=0, max_digits=9, decimal_places=3,
+    return TypedLength(label=label, required=False, min_value=0, max_digits=9, decimal_places=3,
                         widget=forms.TextInput(attrs={"inputmode": "decimal"}))
 
 
